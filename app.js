@@ -12,6 +12,18 @@
 
 var $ = function (s) { return document.querySelector(s); };
 
+/* Stops a second tap landing while the first is still being handled. A
+   double tap on "הוסף התראה" used to add the alert twice, and on "חבר" it
+   sent two token checks. Re-enabled on a timer rather than in a callback, so
+   a handler that throws cannot leave the button dead. */
+function busy(btn, ms) {
+  if (!btn || btn.tagName !== 'BUTTON') return false;
+  if (btn.disabled) return true;
+  btn.disabled = true;
+  setTimeout(function () { btn.disabled = false; }, ms || 700);
+  return false;
+}
+
 var LS = {
   alerts: 'sa_alerts',
   snap: 'sa_snap',
@@ -416,7 +428,8 @@ document.addEventListener('keydown', function (e) {
  * about, a trade is money at stake, and this is neither. */
 function watchlist() { return store.get(LS.watch, []); }
 
-function addWatch(sym) {
+function addWatch(sym, btn) {
+  if (busy(btn)) return;
   var el = $('#w-sym');
   sym = (sym || (el && el.value) || '').trim().toUpperCase();
   if (!sym) return;
@@ -784,6 +797,20 @@ function alertPrice(a) {
    different alert every night when its level moves. */
 function alertKey(a) { return a.s + '|' + a.d + '|' + (a.lvl || a.p); }
 
+/* A level far enough from the price to look like a typo asks once, inline.
+   Cleared as soon as anything about the alert changes. */
+var PENDING_FAR = null;
+
+/* Messages about the alert form belong under the form, not in the card's
+   header counter where they used to go - that is a different part of the
+   screen and the next render wiped them. */
+function alertNote(msg, kind) {
+  var el = $('#a-note');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'fld-err' + (kind === 'warn' ? ' warn' : '');
+}
+
 /* A level needs no price typed in, and a typed price is meaningless once one
    is chosen. */
 function onAlertLevel() {
@@ -793,27 +820,28 @@ function onAlertLevel() {
   if (lvl) px.value = '';
 }
 
-function addAlert() {
+function addAlert(btn) {
+  if (busy(btn)) return;
   var sym = ($('#a-sym').value || '').trim().toUpperCase();
   var dir = $('#a-dir').value;
   var lvl = $('#a-lvl').value;
-  var note = $('#alertCount');
-  if (!sym) { note.textContent = 'צריך סימבול'; return; }
+  if (!sym) { alertNote('צריך סימבול'); return; }
 
   var price;
   if (lvl) {
     price = levelPrice(sym, lvl);
     if (price == null) {
-      note.textContent = 'אין ' + ALERT_LEVELS[lvl] + ' ל־' + sym +
-        ' — הוסף אותה למעקב והרמות יגיעו בסריקה הבאה';
+      alertNote('אין ' + ALERT_LEVELS[lvl] + ' ל־' + sym +
+        ' — הוסף אותה למעקב והרמות יגיעו בסריקה הבאה');
       return;
     }
     // Only one alert per level per direction: two would be the same alert.
     var same = store.get(LS.alerts, []).some(function (a) {
       return a.s === sym && a.d === dir && a.lvl === lvl;
     });
-    if (same) { note.textContent = 'ההתראה הזו כבר קיימת'; return; }
+    if (same) { alertNote('ההתראה הזו כבר קיימת'); return; }
     saveAlert(sym, price, dir, lvl);
+    alertNote('');
     $('#a-sym').value = '';
     $('#a-lvl').value = '';
     onAlertLevel();
@@ -822,7 +850,7 @@ function addAlert() {
 
   price = parseFloat($('#a-price').value);
   if (!price || isNaN(price) || price <= 0) {
-    note.textContent = 'צריך מחיר';
+    alertNote('צריך מחיר');
     return;
   }
 
@@ -837,7 +865,7 @@ function addAlert() {
     }
   });
   if (near) {
-    note.textContent = 'כבר יש התראה על ' + money(near.p) + ' — קרוב מדי';
+    alertNote('כבר יש התראה על ' + money(near.p) + ' — קרוב מדי');
     return;
   }
 
@@ -852,12 +880,19 @@ function addAlert() {
   }
   var far = now != null &&
     ((dir === 'above' && price > now * 3) || (dir === 'below' && price < now / 3));
-  if (far && !confirm(sym + ' נסחרת סביב ' + money(now) + '. להגדיר התראה על ' +
-                      money(price) + '?')) {
+  /* Asked on the page rather than in a browser dialog, and only once: the
+     second tap on the same symbol, direction and price goes through. */
+  var token = sym + '|' + dir + '|' + price;
+  if (far && PENDING_FAR !== token) {
+    PENDING_FAR = token;
+    alertNote(sym + ' נסחרת סביב ' + money(now) + '. לחץ שוב על ' +
+              '"הוסף התראה" כדי להגדיר אותה על ' + money(price) + '.', 'warn');
     return;
   }
+  PENDING_FAR = null;
 
   saveAlert(sym, price, dir);
+  alertNote('');
   $('#a-sym').value = '';
   $('#a-price').value = '';
 }
@@ -1231,7 +1266,8 @@ function paintGuard() {
   $('#t-guard').innerHTML = guardHtml(g);
 }
 
-function addTrade() {
+function addTrade(btn) {
+  if (busy(btn)) return;
   var sym = ($('#t-sym').value || '').trim().toUpperCase();
   var entry = parseFloat($('#t-entry').value);
   var stop = parseFloat($('#t-stop').value);
@@ -1285,59 +1321,142 @@ function syncTradeAlerts() {
   queueSync();
 }
 
-function closeTrade(id) {
-  var list = trades();
-  var t = null;
-  for (var i = 0; i < list.length; i++) if (list[i].id === id) t = list[i];
-  if (!t) return;
-  var live = ALERT_PRICES[t.s];
-  var val = prompt('מחיר יציאה ל־' + t.s + ':',
-                   live != null ? live.toFixed(2) : '');
-  if (val === null) return;
-  var exit = parseFloat(val);
-  if (isNaN(exit)) return;
-  t.status = 'closed';
-  t.exit = exit;
-  t.closed = new Date().toISOString().slice(0, 10);
-  setTrades(list);
-  syncTradeAlerts();
-  renderTrades();
+/* Closing and scaling out, inline on the card.
+ *
+ * Both used to be a run of prompt() boxes: one for the quantity, one for the
+ * price. On a phone those are the browser's own dialogs - they cover the
+ * card you are reading the numbers off, they cannot be corrected once
+ * dismissed, and a mistyped exit price is silently accepted. The card opens
+ * a small form instead, next to the levels it is about, with the live price
+ * already filled in. Same shape as the edit mode that was already here. */
+var PANEL = null;       // { id: tradeId, kind: 'close' | 'sell' }
+
+function closeTrade(id) { PANEL = { id: id, kind: 'close' }; paintTrades(); }
+function sellPart(id) { PANEL = { id: id, kind: 'sell' }; paintTrades(); }
+function cancelPanel() { PANEL = null; paintTrades(); }
+
+/* The symbol sheet shows the same card, but it is a third copy of it and may
+   not render a form - two copies of one id in the document is how a field
+   gets read from the panel nobody is looking at. So acting from the sheet
+   takes you to the swings tab, where the live card opens the panel. */
+function sheetAct(kind, id) {
+  closeSheet();
+  goTab('trades');
+  if (kind === 'sell') sellPart(id); else closeTrade(id);
 }
 
-/* Selling part of a position: take something off at a target and let the rest
-   run, which is the whole reason a target and a trailing stop coexist. */
-function sellPart(id) {
+function panelHtml(t) {
+  var live = tradePrice(t);
+  var px = live == null ? '' : live.toFixed(2);
+  var left = openQty(t);
+
+  if (PANEL.kind === 'sell') {
+    if (!t.qty) {
+      return '<div class="panel">' +
+        '<div class="g-row bad"><span class="g-i">!</span><span>' +
+        'כדי למכור חלק צריך שתהיה כמות מניות בסוונג. ערוך אותו והוסף כמות.' +
+        '</span></div>' +
+        '<button class="btn ghost" onclick="cancelPanel()">סגור</button></div>';
+    }
+    var half = Math.floor(left / 2) || left;
+    return '<div class="panel">' +
+      '<div class="panel-t">מכירה חלקית · ' + left + ' מניות פתוחות</div>' +
+      '<div class="frow">' +
+        '<label class="fld"><span>כמות למכירה</span>' +
+          '<input id="p-qty" inputmode="numeric" value="' + half +
+          '" onblur="validatePanel(' + t.id + ')"></label>' +
+        '<label class="fld"><span>מחיר מכירה</span>' +
+          '<input id="p-px" inputmode="decimal" value="' + px +
+          '" onblur="validatePanel(' + t.id + ')"></label>' +
+      '</div>' +
+      '<div class="fld-err" id="p-err"></div>' +
+      '<div class="frow">' +
+        '<button class="btn" id="p-go" onclick="confirmSell(' + t.id +
+          ')">מכור</button>' +
+        '<button class="btn ghost" style="max-width:96px" ' +
+          'onclick="cancelPanel()">בטל</button>' +
+      '</div></div>';
+  }
+
+  return '<div class="panel">' +
+    '<div class="panel-t">סגירת הסוונג' +
+      (left ? ' · ' + left + ' מניות' : '') + '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>מחיר יציאה</span>' +
+        '<input id="p-px" inputmode="decimal" value="' + px +
+        '" onblur="validatePanel(' + t.id + ')"></label>' +
+    '</div>' +
+    '<div class="fld-err" id="p-err"></div>' +
+    '<div class="frow">' +
+      '<button class="btn" id="p-go" onclick="confirmClose(' + t.id +
+        ')">סגור סוונג</button>' +
+      '<button class="btn ghost" style="max-width:96px" ' +
+        'onclick="cancelPanel()">בטל</button>' +
+    '</div></div>';
+}
+
+function findTrade(id) {
+  var list = trades();
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
+/* Checked when a field is left rather than only on submit, so the problem is
+   named while the finger is still near the field that caused it. */
+function validatePanel(id) {
+  var t = findTrade(id);
+  var err = $('#p-err');
+  var go = $('#p-go');
+  if (!t || !err) return true;
+  var msg = '';
+  var px = parseFloat(($('#p-px') || {}).value);
+  if (isNaN(px) || px <= 0) msg = 'צריך מחיר גדול מאפס';
+  if (!msg && PANEL && PANEL.kind === 'sell') {
+    var left = openQty(t);
+    var q = parseFloat(($('#p-qty') || {}).value);
+    if (isNaN(q) || q <= 0) msg = 'צריך כמות גדולה מאפס';
+    else if (q > left) msg = 'יש רק ' + left + ' מניות פתוחות';
+  }
+  err.textContent = msg;
+  if (go) go.disabled = !!msg;
+  return !msg;
+}
+
+function confirmClose(id) {
+  if (!validatePanel(id)) return;
+  var go = $('#p-go');
+  if (go) { if (go.dataset.busy) return; go.dataset.busy = '1'; go.disabled = true; }
   var list = trades();
   var t = null;
   for (var i = 0; i < list.length; i++) if (list[i].id === id) t = list[i];
   if (!t) return;
+  t.status = 'closed';
+  t.exit = parseFloat($('#p-px').value);
+  t.closed = new Date().toISOString().slice(0, 10);
+  setTrades(list);
+  PANEL = null;
+  syncTradeAlerts();
+  renderTrades();
+  haptic(12);
+}
 
+function confirmSell(id) {
+  if (!validatePanel(id)) return;
+  var go = $('#p-go');
+  if (go) { if (go.dataset.busy) return; go.dataset.busy = '1'; go.disabled = true; }
+  var list = trades();
+  var t = null;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) t = list[i];
+  if (!t) return;
+  var qty = parseFloat($('#p-qty').value);
+  var price = parseFloat($('#p-px').value);
   var left = openQty(t);
-  if (!t.qty) {
-    alert('כדי למכור חלק צריך שתהיה כמות מניות בסוונג. ערוך אותו והוסף כמות.');
-    return;
-  }
-  if (left <= 0) return;
-
-  var half = Math.floor(left / 2) || left;   // one share left sells whole
-  var qv = prompt('כמה מניות למכור מתוך ' + left + '?', String(half));
-  if (qv === null) return;
-  var qty = parseFloat(qv);
-  if (isNaN(qty) || qty <= 0) return;
   if (qty > left) qty = left;
-
-  var live = ALERT_PRICES[t.s];
-  var pv = prompt('מחיר מכירה ל־' + t.s + ':',
-                  live != null ? live.toFixed(2) : '');
-  if (pv === null) return;
-  var price = parseFloat(pv);
-  if (isNaN(price) || price <= 0) return;
 
   t.exits = (t.exits || []).concat([{
     qty: qty, price: price, date: new Date().toISOString().slice(0, 10)
   }]);
-
-  // Selling the last share is a close, not a partial - otherwise the trade
+  // Selling the last share is a close, not a partial - otherwise the swing
   // would sit open with nothing in it.
   if (openQty(t) <= 0) {
     t.status = 'closed';
@@ -1345,10 +1464,14 @@ function sellPart(id) {
     t.closed = new Date().toISOString().slice(0, 10);
   }
   setTrades(list);
+  PANEL = null;
   syncTradeAlerts();
   renderTrades();
   haptic(12);
 }
+
+/* Selling part of a position: take something off at a target and let the rest
+   run, which is the whole reason a target and a trailing stop coexist. */
 
 function deleteTrade(id) {
   setTrades(trades().filter(function (t) { return t.id !== id; }));
@@ -1520,8 +1643,15 @@ function tradeMoney(t) {
   };
 }
 
-/* One card, rendered the same on the home screen and on the trades tab. */
-function tradeCardHtml(t) {
+/* One card, rendered on the home screen and on the swings tab.
+ *
+ * `live` is true only for the copy on the tab currently showing. Both copies
+ * exist in the DOM at once, so a card that renders a form - the edit fields,
+ * or the close/scale-out panel - would put its ids in the document twice,
+ * and querySelector would read the hidden copy. That was already true of the
+ * edit mode; the panel would have joined it. Only the visible copy renders a
+ * form, so every id in one is unique. */
+function tradeCardHtml(t, live) {
   var price = tradePrice(t);
   var risk = t.entry - t.stop;
   var m = tradeMoney(t);
@@ -1540,7 +1670,7 @@ function tradeCardHtml(t) {
   var bad = tradeGuard(t.s, t.entry, t.stop, t.target)
     .filter(function (x) { return x[0] === 'bad'; });
 
-  if (EDITING === t.id) return tradeEditHtml(t);
+  if (live && EDITING === t.id) return tradeEditHtml(t);
 
   // A minus sign rather than a hyphen, so a loss reads as a number and not as
   // a stray dash next to the currency symbol.
@@ -1605,12 +1735,16 @@ function tradeCardHtml(t) {
     (t.note ? '<div class="tr-note">' + esc(t.note) + '</div>' : '') +
     movesHtml +
     (bad.length ? guardHtml(bad) : '') +
-    '<div class="frow" style="margin-top:9px">' +
-      (t.qty ? '<button class="btn ghost" onclick="sellPart(' + t.id +
-        ')">מכור חלק</button>' : '') +
-      '<button class="btn ghost" onclick="closeTrade(' + t.id +
-        ')">סגור סוונג</button>' +
-    '</div>' +
+    (live && PANEL && PANEL.id === t.id
+      ? panelHtml(t)
+      : '<div class="frow" style="margin-top:9px">' +
+          (t.qty ? '<button class="btn ghost" onclick="' +
+            (live ? 'sellPart(' : 'sheetAct(\'sell\',') + t.id +
+            ')">מכור חלק</button>' : '') +
+          '<button class="btn ghost" onclick="' +
+            (live ? 'closeTrade(' : 'sheetAct(\'close\',') + t.id +
+            ')">סגור סוונג</button>' +
+        '</div>') +
     '</div>';
 }
 
@@ -1707,7 +1841,12 @@ function saveEdit(id) {
 function paintTrades() {
   trackHighs();          // before rendering, so a new high can offer a trail
   var open = openTrades();
-  var cards = open.length ? open.map(tradeCardHtml).join('') : null;
+  var tab = currentTab();
+  var cards = function (live) {
+    return open.length
+      ? open.map(function (t) { return tradeCardHtml(t, live); }).join('')
+      : null;
+  };
   var risk = openRisk();
   var cfg = riskCfg();
   var riskHtml = '';
@@ -1729,8 +1868,8 @@ function paintTrades() {
 
   var hb = $('#homeTrades');
   if (hb) {
-    hb.innerHTML = cards
-      ? riskHtml + cards
+    hb.innerHTML = open.length
+      ? riskHtml + cards(tab === 'home')
       : '<div class="msg">אין סוונגים פתוחים. ' +
         '<button class="chip" style="margin-top:8px" onclick="goTab(\'trades\')">' +
         'פתח סוונג</button></div>';
@@ -1747,8 +1886,8 @@ function paintTrades() {
 
   var tb = $('#tradesList');
   if (tb) {
-    tb.innerHTML = cards
-      ? riskHtml + cards
+    tb.innerHTML = open.length
+      ? riskHtml + cards(tab === 'trades')
       : '<div class="msg">אין סוונגים פתוחים. הזן סימבול ומחיר כניסה בטופס ' +
         'למטה — הסטופ והיעד יוצעו לפי ATR.</div>';
   }
@@ -2652,7 +2791,8 @@ function queueSync() {
   syncTimer = setTimeout(function () { syncAlerts(); }, 1200);
 }
 
-function saveGhToken() {
+function saveGhToken(btn) {
+  if (busy(btn, 2500)) return;
   var el = $('#ghTok');
   var note = $('#ghNote');
   var v = (el && el.value || '').trim();
@@ -2789,7 +2929,7 @@ function renderAlertsSync() {
         n + ' התראות נכתבות אוטומטית ל־<b>data/alerts.json</b> בכל שינוי, ' +
         'ונבדקות כל 15 דקות בשעות המסחר — גם כשהאפליקציה סגורה.</div>' +
       '<div class="frow">' +
-        '<button class="btn" onclick="syncAlerts()">סנכרן עכשיו</button>' +
+        '<button class="btn" onclick="busy(this,2500)||syncAlerts()">סנכרן עכשיו</button>' +
         '<button class="btn ghost" style="max-width:110px" ' +
           'onclick="clearGhToken()">נתק</button>' +
       '</div>' +
@@ -2808,7 +2948,7 @@ function renderAlertsSync() {
         'placeholder="github_pat_…">' +
     '</div>' +
     '<div class="frow">' +
-      '<button class="btn" onclick="saveGhToken()">חבר</button>' +
+      '<button class="btn" onclick="saveGhToken(this)">חבר</button>' +
       '<a class="btn ghost" href="' + GH_TOKEN_URL + '" target="_blank" ' +
         'rel="noopener" style="text-align:center">צור טוקן</a>' +
     '</div>' +
