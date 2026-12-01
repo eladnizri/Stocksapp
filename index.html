@@ -2,11 +2,11 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>סוונגים והתראות</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>סווינגים והתראות</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="סוונגים">
+<meta name="apple-mobile-web-app-title" content="סווינגים">
 <meta name="theme-color" content="#e3f4ec">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,9 +34,9 @@
       </div>
 
       <div class="card">
-        <div class="card-h"><span>סוונגים פתוחים</span>
+        <div class="card-h"><span>סווינגים פתוחים</span>
           <span class="sub" id="homeTradeCount"></span></div>
-        <div id="homeTrades"><div class="msg">אין סוונגים פתוחים.</div></div>
+        <div id="homeTrades"><div class="msg">אין סווינגים פתוחים.</div></div>
       </div>
     </section>
 
@@ -119,23 +119,13 @@
     <section class="page" id="p-trades">
       <div class="head">
         <div>
-          <div class="kicker">סוונגים</div>
-          <h1>הסוונגים שלי</h1>
+          <div class="kicker">סווינגים</div>
+          <h1>הסווינגים שלי</h1>
         </div>
       </div>
 
-      <!-- paintTrades() has always written the open swings into #tradesList,
-           but the element was never in this page - so the tab that is named
-           after them showed the form, the sizing and the journal, and the
-           swings themselves appeared only on the home screen. -->
       <div class="card">
-        <div class="card-h"><span>סוונגים פתוחים</span>
-          <span class="sub" id="tradeCount"></span></div>
-        <div id="tradesList"><div class="msg">אין סוונגים פתוחים.</div></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>סוונג חדש</span>
+        <div class="card-h"><span>סווינג חדש</span>
           <span class="sub" id="tSugNote"></span></div>
         <div class="frow">
           <label class="fld" for="t-sym"><span>סימבול</span><input id="t-sym" placeholder="AAPL" autocomplete="off"
@@ -164,7 +154,7 @@
         </div>
         <div id="t-guard"></div>
         <div class="frow" style="margin-top:2px">
-          <button class="btn" onclick="addTrade(this)">פתח סוונג</button>
+          <button class="btn" onclick="addTrade(this)">פתח סווינג</button>
           <button class="btn ghost" style="max-width:86px"
                   onclick="resetTradeForm()">נקה</button>
         </div>
@@ -184,7 +174,7 @@
       <div class="card">
         <div class="card-h"><span>יומן</span>
           <span class="sub" id="journalStat"></span></div>
-        <div id="journalList"><div class="msg">אין סוונגים סגורים.</div></div>
+        <div id="journalList"><div class="msg">אין סווינגים סגורים.</div></div>
       </div>
     </section>
 
@@ -203,7 +193,7 @@
     </button>
     <button class="tab" data-page="trades" onclick="goTab('trades')">
       <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
-      <span>סוונגים</span>
+      <span>סווינגים</span>
     </button>
   </nav>
 </div>
@@ -230,6 +220,6 @@
   </div>
 </div>
 
-<script src="app.js?v=99144eb568"></script>
+<script src="app.js?v=0984fe3885"></script>
 </body>
 </html>

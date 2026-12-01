@@ -584,7 +584,7 @@ function renderSymbolCard(sym, row, quote) {
     '</div></div>';
 
   if (pos) html += '<div class="card">' +
-    '<div class="card-h"><span>הסוונג שלך</span>' +
+    '<div class="card-h"><span>הסווינג שלך</span>' +
       '<span class="sub">' + esc(pos.tag || 'פתוח') + '</span></div>' +
     tradeCardHtml(pos) + '</div>';
 
@@ -946,7 +946,7 @@ function renderAlerts() {
       '<div class="a-main">' +
         '<div class="a-top">' +
           '<span class="sym">' + esc(a.s) + '</span>' +
-          (owned ? '<span class="badge own">' + kind + ' סוונג</span>' : '') +
+          (owned ? '<span class="badge own">' + kind + ' סווינג</span>' : '') +
           (hit ? '<span class="badge">הופעלה</span>' : '') +
           '<span class="pr">' + (now == null ? '…' : money(now)) + '</span>' +
         '</div>' +
@@ -959,7 +959,7 @@ function renderAlerts() {
       '</div>' +
       (owned
         ? '<button class="x" onclick="goTab(\'trades\')" ' +
-          'aria-label="לסוונגים">›</button>'
+          'aria-label="לסווינגים">›</button>'
         : '<button class="x" onclick="removeAlert(\'' + esc(alertKey(a)) +
           '\')" aria-label="מחק">✕</button>') +
       '</div>';
@@ -1202,7 +1202,7 @@ function tradeGuard(sym, entry, stop, target) {
       var rr = (target - entry) / risk;
       if (rr < 1.5) {
         out.push(['bad', 'יחס סיכוי/סיכון ' + num(rr, 1) +
-          ':1 — נמוך מדי כדי להצדיק את הסוונג']);
+          ':1 — נמוך מדי כדי להצדיק את הסווינג']);
       } else if (rr < 2) {
         out.push(['warn', 'יחס סיכוי/סיכון ' + num(rr, 1) + ':1 — גבולי']);
       }
@@ -1354,7 +1354,7 @@ function panelHtml(t) {
     if (!t.qty) {
       return '<div class="panel">' +
         '<div class="g-row bad"><span class="g-i">!</span><span>' +
-        'כדי למכור חלק צריך שתהיה כמות מניות בסוונג. ערוך אותו והוסף כמות.' +
+        'כדי למכור חלק צריך שתהיה כמות מניות בסווינג. ערוך אותו והוסף כמות.' +
         '</span></div>' +
         '<button class="btn ghost" onclick="cancelPanel()">סגור</button></div>';
     }
@@ -1379,7 +1379,7 @@ function panelHtml(t) {
   }
 
   return '<div class="panel">' +
-    '<div class="panel-t">סגירת הסוונג' +
+    '<div class="panel-t">סגירת הסווינג' +
       (left ? ' · ' + left + ' מניות' : '') + '</div>' +
     '<div class="frow">' +
       '<label class="fld"><span>מחיר יציאה</span>' +
@@ -1389,7 +1389,7 @@ function panelHtml(t) {
     '<div class="fld-err" id="p-err"></div>' +
     '<div class="frow">' +
       '<button class="btn" id="p-go" onclick="confirmClose(' + t.id +
-        ')">סגור סוונג</button>' +
+        ')">סגור סווינג</button>' +
       '<button class="btn ghost" style="max-width:96px" ' +
         'onclick="cancelPanel()">בטל</button>' +
     '</div></div>';
@@ -1743,7 +1743,7 @@ function tradeCardHtml(t, live) {
             ')">מכור חלק</button>' : '') +
           '<button class="btn ghost" onclick="' +
             (live ? 'closeTrade(' : 'sheetAct(\'close\',') + t.id +
-            ')">סגור סוונג</button>' +
+            ')">סגור סווינג</button>' +
         '</div>') +
     '</div>';
 }
@@ -1812,7 +1812,7 @@ function saveEdit(id) {
   var ceiling = price != null ? price : entry;
   if (stop >= ceiling) {
     err.textContent = price != null
-      ? 'הסטופ מעל המחיר הנוכחי — הסוונג ייסגר מיד'
+      ? 'הסטופ מעל המחיר הנוכחי — הסווינג ייסגר מיד'
       : 'הסטופ חייב להיות מתחת לכניסה';
     err.style.color = 'var(--alert)';
     return;
@@ -1870,9 +1870,9 @@ function paintTrades() {
   if (hb) {
     hb.innerHTML = open.length
       ? riskHtml + cards(tab === 'home')
-      : '<div class="msg">אין סוונגים פתוחים. ' +
+      : '<div class="msg">אין סווינגים פתוחים. ' +
         '<button class="chip" style="margin-top:8px" onclick="goTab(\'trades\')">' +
-        'פתח סוונג</button></div>';
+        'פתח סווינג</button></div>';
   }
   // The stamp matters here: a frozen price is invisible without it, and this
   // card is the one you would act on.
@@ -1888,7 +1888,7 @@ function paintTrades() {
   if (tb) {
     tb.innerHTML = open.length
       ? riskHtml + cards(tab === 'trades')
-      : '<div class="msg">אין סוונגים פתוחים. הזן סימבול ומחיר כניסה בטופס ' +
+      : '<div class="msg">אין סווינגים פתוחים. הזן סימבול ומחיר כניסה בטופס ' +
         'למטה — הסטופ והיעד יוצעו לפי ATR.</div>';
   }
   var tc = $('#tradeCount');
@@ -1921,7 +1921,7 @@ function renderJournal() {
   var box = $('#journalList');
   var stat = $('#journalStat');
   if (!done.length) {
-    box.innerHTML = '<div class="msg">סוונגים שתסגור יופיעו כאן, עם התוצאה ' +
+    box.innerHTML = '<div class="msg">סווינגים שתסגור יופיעו כאן, עם התוצאה ' +
       'ב־R.</div>';
     if (stat) stat.textContent = '';
     return;
@@ -1969,13 +1969,13 @@ function renderJournal() {
     var sum = moneyByTag[k] || 0;
     return '<div class="tstat">' +
       '<span class="tk-name">' + esc(k) + '</span>' +
-      '<span class="tk-n">' + rs2.length + ' סוונגים · ' +
+      '<span class="tk-n">' + rs2.length + ' סווינגים · ' +
         Math.round((w / rs2.length) * 100) + '% מוצלחות</span>' +
       '<span class="tk-r ' + cls(sum) + '">' +
         (sum > 0 ? '+' : sum < 0 ? '−' : '') + money(Math.abs(sum)) + '</span>' +
       '</div>';
   }).join('') + '<div class="score-note" style="margin-top:7px">סך הרווח או ' +
-    'ההפסד לפי סוג הסטאפ. אחרי כמה עשרות סוונגים זה מראה איזה סטאפ באמת ' +
+    'ההפסד לפי סוג הסטאפ. אחרי כמה עשרות סווינגים זה מראה איזה סטאפ באמת ' +
     'מרוויח לך כסף.</div></div>' : '';
 
   box.innerHTML = tagHtml + done.slice(0, 30).map(function (t) {
@@ -2180,7 +2180,7 @@ function renderEarningsSoon(days) {
 
   if (!list.length) {
     el.innerHTML = '<div class="msg">אין דוחות מתוכננים בשבוע הקרוב ' +
-      'לסימבולים שבמעקב, בהתראות או בסוונגים הפתוחים.</div>';
+      'לסימבולים שבמעקב, בהתראות או בסווינגים הפתוחים.</div>';
     return;
   }
   list.sort(function (a, b) {
@@ -2633,7 +2633,7 @@ function guideStep(n) {
       badge: '',
       body:
         '<div class="score-note">האפליקציה עושה שני דברים: מודיעה לך ' +
-          'כשמניה מגיעה למחיר שקבעת, ועוקבת אחרי הסוונגים הפתוחים שלך — ' +
+          'כשמניה מגיעה למחיר שקבעת, ועוקבת אחרי הסווינגים הפתוחים שלך — ' +
           'כניסה, סטופ, יעד והתוצאה ב־R.</div>' +
         '<div class="score-note" style="margin-top:10px">הכל נשמר ' +
           '<b>במכשיר שלך בלבד</b>. אף אחד אחר לא רואה את הרשימות שלך, וגם ' +
@@ -2706,11 +2706,11 @@ function guideStep(n) {
     title: 'זהו, אפשר להתחיל',
     badge: '',
     body:
-      '<div class="score-note"><b>בית</b> — המדדים והסוונגים הפתוחים.</div>' +
+      '<div class="score-note"><b>בית</b> — המדדים והסווינגים הפתוחים.</div>' +
       '<div class="score-note" style="margin-top:8px"><b>מעקב</b> — רשימת ' +
         'המעקב, התראות המחיר, ודוחות קרובים לסימבולים שלך.</div>' +
-      '<div class="score-note" style="margin-top:8px"><b>סוונגים</b> — ' +
-        'פתיחת סוונג, חישוב כמות לפי סיכון, ויומן.</div>' +
+      '<div class="score-note" style="margin-top:8px"><b>סווינגים</b> — ' +
+        'פתיחת סווינג, חישוב כמות לפי סיכון, ויומן.</div>' +
       '<div class="score-note" style="margin-top:8px">לחיצה על סימבול בכל ' +
         'מקום פותחת את כרטיס המניה: מחיר חי, הרמות (ממוצעים נעים, שיא ושפל ' +
         '52 שבועות), ATR, RSI ותאריך הדוח הבא.</div>' +
