@@ -15,7 +15,6 @@ var $ = function (s) { return document.querySelector(s); };
 var LS = {
   alerts: 'sa_alerts',
   snap: 'sa_snap',
-  proxy: 'sa_proxy',
   /* A GitHub token, so the app can write the alert list into the repo the
      scheduled checker reads. It stays on this device and is never sent
      anywhere but api.github.com. */
@@ -28,13 +27,10 @@ var LS = {
   risk: 'sa_risk',
   watch: 'sa_watch',
   folds: 'sa_folds',
-  /* Last known index/mini-ticker quotes, so a reload during a proxy outage
-     paints real numbers instead of a bare skeleton. */
-  tk: 'sa_tk',
-  /* The quote endpoint from worker/quotes.js, once it has been deployed.
-     Kept as a setting rather than baked in so the URL is the deployer's, and
-     so the app still runs - on the repo file plus whatever the public
-     proxies manage - before one exists. */
+  /* A Finnhub key, or a worker/quotes.js endpoint. Kept as a setting rather
+     than baked in so the URL is the deployer's. Without one the app runs on
+     data/tickers.json alone, which the runner rebuilds every fifteen
+     minutes. */
   api: 'sa_api',
   /* Set once the walkthrough has been seen, so it opens itself exactly once,
      on a fresh install. */
@@ -104,105 +100,6 @@ function bandColor(v) {
   return 'var(--loss)';
 }
 
-/* ------------------------------------------------------------- transport */
-var PROXIES = [
-  function (u) { return u; },
-  function (u) { return 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u); },
-  function (u) { return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u); },
-  function (u) { return 'https://corsproxy.io/?url=' + encodeURIComponent(u); }
-];
-var bestProxy = parseInt(store.get(LS.proxy, 0), 10) || 0;
-
-/* How long a candidate proxy gets before the next one starts alongside it,
-   without waiting to see whether the first one fails. */
-var HEDGE_MS = 1500;
-
-/* Yahoo sets no CORS headers for browsers, so this goes through a public
-   CORS proxy. Trying them one at a time - wait out the full timeout, then
-   try the next - was the actual cause of a two-minute wait for one number:
-   any proxy having a slow day (overloaded, rate-limiting, just far away)
-   made every request behind it in the queue pay that same timeout before
-   getting a turn. Racing them instead - start the next candidate on a timer
-   regardless of whether the current one has answered, take whichever
-   responds first, abort the rest - bounds the wait to whichever proxy is
-   actually fastest right now, not the sum of every dead one tried first. */
-function fetchRaw(url, timeoutMs) {
-  timeoutMs = timeoutMs || 6000;
-  var order = [bestProxy];
-  for (var i = 0; i < PROXIES.length; i++) if (i !== bestProxy) order.push(i);
-
-  return new Promise(function (resolve, reject) {
-    var settled = false;
-    var controllers = [];
-    var started = {};
-    var pending = order.length;
-
-    function tryAt(idx) {
-      if (idx >= order.length || settled || started[idx]) return;
-      started[idx] = true;
-      var pi = order[idx];
-      var ctrl = new AbortController();
-      controllers.push(ctrl);
-      var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
-
-      fetch(PROXIES[pi](url), { cache: 'no-store', signal: ctrl.signal })
-        .then(function (r) {
-          clearTimeout(timer);
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.text();
-        })
-        .then(function (txt) {
-          if (settled) return;
-          settled = true;
-          if (pi !== bestProxy) { bestProxy = pi; store.set(LS.proxy, pi); }
-          controllers.forEach(function (c) { c.abort(); });   // stop the losers
-          resolve(txt);
-        })
-        .catch(function () {
-          clearTimeout(timer);
-          pending--;
-          if (settled) return;
-          if (pending === 0) { reject(new Error('כל המקורות נכשלו')); return; }
-          tryAt(idx + 1);   // this one is done failing - no reason to also wait out its hedge timer
-        });
-
-      if (idx + 1 < order.length) {
-        setTimeout(function () { tryAt(idx + 1); }, HEDGE_MS);
-      }
-    }
-    tryAt(0);
-  });
-}
-
-function yahooQuote(sym) {
-  /* The _ param is not for Yahoo, it is for the proxies in front of it.
-     fetchRaw asks the browser for no-store, but that only governs our hop to
-     the proxy - codetabs and allorigins cache by target URL, and with a fixed
-     URL they will happily replay this morning's quote all afternoon. */
-  var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' +
-    encodeURIComponent(sym) + '?interval=1d&range=1d&_=' + Date.now();
-  /* Shorter than fetchRaw's own default: this chain tries up to four proxies
-     in sequence on failure, so a slow one should be abandoned quickly rather
-     than making every caller wait 8s per hop before the next gets a turn. */
-  return fetchRaw(url, 6000).then(function (txt) {
-    var d = JSON.parse(txt);
-    var r = d && d.chart && d.chart.result && d.chart.result[0];
-    if (!r || !r.meta) throw new Error('אין נתונים');
-    var m = r.meta;
-    var price = m.regularMarketPrice;
-    var prev = m.chartPreviousClose != null ? m.chartPreviousClose : m.previousClose;
-    return {
-      price: price,
-      prev: prev,
-      chg: price != null && prev ? price - prev : null,
-      chgPct: price != null && prev ? ((price - prev) / prev) * 100 : null,
-      cur: m.currency || 'USD',
-      state: m.marketState || '',
-      name: m.longName || m.shortName || ''
-    };
-  });
-}
-
 /* ---------------------------------------------------------- quote client */
 /* One place every live price in the app comes from.
  *
@@ -227,8 +124,6 @@ function yahooQuote(sym) {
  * key from anyone. With neither configured the app falls back to the repo
  * file, exactly as before. */
 
-var FOREX_SYMS = { 'USDILS=X': ['USD', 'ILS'] };
-
 /* Either a Worker URL or a Finnhub key, told apart by shape rather than by
    asking the person to declare which one they pasted. A key cannot begin
    with https:// and a URL always does. */
@@ -239,12 +134,6 @@ function quoteSource() {
     return { kind: 'worker', url: v.replace(/\/+$/, '') };
   }
   return { kind: 'finnhub', key: v };
-}
-
-/* The worker URL specifically - call sites that batch through /q. */
-function quoteApi() {
-  var src = quoteSource();
-  return src.kind === 'worker' && /^https:\/\//.test(src.url) ? src.url : '';
 }
 
 function hasQuoteSource() {
@@ -264,46 +153,6 @@ function getJson(url, ms) {
       return r.json();
     })
     .catch(function (e) { clearTimeout(timer); throw e; });
-}
-
-/* USD/ILS from Frankfurter. Keyless, CORS-enabled, and the only source in the
-   app that needs no setup whatsoever - so this tile works on a fresh install
-   before anything has been configured. It quotes one rate a day rather than
-   tick by tick, which for a shekel reference is all anyone reads it for. */
-/* Three keyless providers, tried in order rather than raced: this tile is
-   cosmetic (a reference rate, not something anyone trades on), so there is no
-   reason to spend three requests when the first one usually answers. Only
-   one provider being blocked on a given network - which is what happened
-   here, Frankfurter alone came back empty for one user while it answered
-   every probe run from GitHub - should not leave the tile permanently dark. */
-var FOREX_PROVIDERS = [
-  function (a, b) {
-    return getJson('https://api.frankfurter.app/latest?from=' + a + '&to=' + b, 6000)
-      .then(function (d) { return d && d.rates && d.rates[b]; });
-  },
-  function (a, b) {
-    return getJson('https://open.er-api.com/v6/latest/' + a, 6000)
-      .then(function (d) { return d && d.rates && d.rates[b]; });
-  },
-  function (a, b) {
-    return getJson('https://api.exchangerate-api.com/v4/latest/' + a, 6000)
-      .then(function (d) { return d && d.rates && d.rates[b]; });
-  }
-];
-
-function forexQuote(sym) {
-  var pair = FOREX_SYMS[sym];
-  if (!pair) return Promise.resolve(null);
-  var chain = Promise.resolve(null);
-  FOREX_PROVIDERS.forEach(function (get) {
-    chain = chain.then(function (v) {
-      if (v != null) return v;
-      return get(pair[0], pair[1]).catch(function () { return null; });
-    });
-  });
-  return chain.then(function (v) {
-    return v == null ? null : { p: v, c: null, n: pair[0] + '/' + pair[1] };
-  });
 }
 
 /* One symbol from Finnhub. c is the last price and dp the day's percent; a
@@ -327,15 +176,8 @@ function quoteMany(syms) {
   if (!list.length) return Promise.resolve({});
   var src = quoteSource();
 
-  /* Split off anything with a keyless source of its own, so it resolves even
-     when nothing at all has been set up. */
-  var forex = list.filter(function (s) { return FOREX_SYMS[s]; });
-  var rest = list.filter(function (s) { return !FOREX_SYMS[s]; });
-  if (src.kind === 'worker') { forex = []; rest = list; }
-
-  var jobs = [Promise.all(forex.map(function (s) {
-    return forexQuote(s).then(function (q) { return [s, q]; });
-  }))];
+  var rest = list;
+  var jobs = [];
 
   if (src.kind === 'worker' && rest.length) {
     var chunks = [];
@@ -356,8 +198,7 @@ function quoteMany(syms) {
     /* Finnhub carries stocks and ETFs. It has no index feed on the free tier,
        so ^VIX is left without an answer rather than filled with something
        that is not the VIX. */
-    var wanted = rest.filter(function (s) { return !/[\^]/.test(s); })
-                     .slice(0, FINNHUB_MAX);
+    var wanted = rest.slice(0, FINNHUB_MAX);
     jobs.push(Promise.all(wanted.map(function (s) {
       return finnhubQuote(s, src.key).then(function (q) { return [s, q]; });
     })));
@@ -389,7 +230,11 @@ function toQuote(q) {
    nothing is configured, so a device that has not been set up still shows
    whatever the proxies can manage. */
 function liveQuote(sym) {
-  if (!hasQuoteSource()) return yahooQuote(sym);
+  /* Nothing configured: the card already shows the runner's price for this
+     symbol, which is at most fifteen minutes old. There is no second source
+     to try - the public CORS proxies that used to stand in here were
+     unreliable enough that the project's own probes said so. */
+  if (!hasQuoteSource()) return Promise.reject(new Error('אין מקור חי'));
   return quoteMany([sym]).then(function (all) {
     var q = toQuote(all[sym]);
     if (q) return q;
@@ -1158,11 +1003,8 @@ function freshenWatched(force) {
 function startPricePolling() {
   setInterval(function () {
     if (document.hidden) return;
-    /* The indices were never in this loop at all - only symbols you had put
-       on a list were. That is why the home screen sat still through the
-       opening bell while the trade cards moved. */
-    if (currentTab() === 'home') loadTickers(false);
     if (watchedSymbols().length) checkAlerts(false);
+    paintMarketState();
   }, PRICE_TTL);
 
   document.addEventListener('visibilitychange', function () {
@@ -1171,8 +1013,8 @@ function startPricePolling() {
        picked up after it. The interval above does not run while the app is
        suspended, so without this it would show whatever it had at the moment
        it went to sleep. */
-    loadTickers(false);
     checkAlerts(false);
+    paintMarketState();
   });
 }
 
@@ -1916,8 +1758,9 @@ function paintTrades() {
 
 /* The home screen: indices and the trades you are in, nothing else. */
 function renderHome() {
-  loadTickers();
   paintTrades();
+  paintMarketState();
+  loadTickerFile(false);
   if (openTrades().length) checkAlerts(false);
 }
 
@@ -2013,220 +1856,46 @@ function renderJournal() {
   }).join('');
 }
 
-/* Where these numbers come from, after measuring rather than assuming:
-
-   - Yahoo sets no CORS headers, so the page can only reach it through public
-     CORS proxies. All three failed at once (two timed out, corsproxy.io now
-     wants a paid key) and they flap in and out hour to hour.
-   - Nasdaq answers a server perfectly but also sends no CORS header, so a
-     browser is never allowed to read its response. Reachable and readable are
-     different things; assuming otherwise is what made the tiles sit blank.
-
-   So the five tiles that have a liquid ETF tracking them are fetched on a
-   runner by scripts/build_tickers.py, committed as data/tickers.json, and
-   read from there - same origin, no CORS, the shape data/screener.json has
-   always used. They refresh with the alert check, every 15 minutes while the
-   market is open. The price shown is the fund's, not the index level, which
-   is why each label carries its ETF ticker.
-
-   VIX and USD/ILS have no such ETF and no server-side source that answers a
-   runner either, so they stay on the Yahoo path and show nothing whenever the
-   proxies are down - an honest "no source" rather than a wrong number.
-
-   Row shape: [symbol, label, decimals, source], source 'file' (data/tickers.json)
-   or 'yahoo' (through fetchRaw's proxy chain). */
-var TICKERS = [
-  ['SPY', 'S&P 500 (SPY)', 2, 'file'],
-  ['QQQ', 'נאסד״ק (QQQ)', 2, 'file'],
-  ['^VIX', 'VIX', 2, 'yahoo'],
-  ['IBIT', 'ביטקוין (IBIT)', 2, 'file']
-];
-var TICKERS_MINI = [
-  ['USDILS=X', 'דולר / שקל', 3, 'yahoo'],
-  ['GLD', 'זהב (GLD)', 2, 'file'],
-  ['USO', 'נפט (USO)', 2, 'file']
-];
-
-function tkId(sym) { return 'tk-' + sym.replace(/[^A-Za-z0-9]/g, ''); }
-
-/* The indices used to be fetched exactly once and latched behind
-   dataset.loaded, so an app left open across the opening bell showed
-   pre-market numbers for the rest of the day. The tiles are still built once;
-   the quotes behind them now refresh. */
-var TICKERS_TTL = 60000;
-var TICKERS_AT = 0;    // when the last round went out, for the TTL
-var TICKERS_OK = 0;    // when a quote last actually landed, for the stamp
-var MKT_STATE = '';
-/* Last quote seen for each symbol, kept past a reload. Yahoo is reached only
-   through public CORS proxies (codetabs, allorigins, corsproxy.io) that can
-   all be down at once - when that happens, a fresh page load should still
-   show the last real numbers instead of a blank skeleton. */
-var TK_CACHE = store.get(LS.tk, {});
-
-/* Yahoo reports state as an all-caps enum (REGULAR, PRE, POST, CLOSED, ...);
-   Nasdaq reports it as a capitalized phrase ("Open", "Closed", ...). Match
-   both by substring on the lowercased value instead of keeping two lookup
-   tables in sync with whichever source happens to answer this round. */
-function marketStateLabel(raw) {
-  var s = String(raw || '').toLowerCase();
-  if (!s) return '';
-  /* Checked before the plain pre/post match below: Yahoo's PREPRE and
-     POSTPOST mean the market is fully closed, outside even the extended
-     session - not "still in pre-market"/"still after hours". */
-  if (s === 'prepre' || s === 'postpost' || s.indexOf('closed') >= 0) {
-    return 'השוק סגור';
-  }
-  if (s.indexOf('pre') >= 0) return 'טרום מסחר';
-  if (s.indexOf('after') >= 0 || s.indexOf('post') >= 0) return 'אחרי הנעילה';
-  if (s.indexOf('open') >= 0 || s === 'regular') return 'השוק פתוח';
-  return '';
-}
-
-function buildTickers() {
-  var box = $('#tickers');
-  if (!box) return false;
-  if (box.dataset.built) return true;
-  var tile = function (t, cl) {
-    return '<div class="' + cl + '" id="' + tkId(t[0]) + '">' +
-      '<span class="nm">' + t[1] + '</span>' +
-      '<span class="skel"></span></div>';
-  };
-  box.innerHTML = TICKERS.map(function (t) { return tile(t, 'tk'); }).join('');
-  $('#tickersMini').innerHTML =
-    TICKERS_MINI.map(function (t) { return tile(t, 'tk tk-mini'); }).join('');
-  box.dataset.built = '1';
-
-  /* Paint whatever was cached before the network round even starts. A page
-     opened while every proxy happens to be down should show the last real
-     numbers, not a bare skeleton - loadTickers corrects them moments later
-     if the network is fine. */
-  var newest = 0;
-  TICKERS.concat(TICKERS_MINI).forEach(function (t) {
-    var c = TK_CACHE[t[0]];
-    if (!c) return;
-    paintTicker(t, { price: c.p, chgPct: c.c });
-    if (c.t > newest) newest = c.t;
-  });
-  if (newest) markFresh(newest);
-  return true;
-}
-
 /* Replaces the tile outright. The old code appended to innerHTML, which was
    only safe because it ran once - on a refresh it would have stacked a second
-   price alongside the first. */
-function paintTicker(t, q) {
-  var el = $('#' + tkId(t[0]));
-  if (!el) return;
-  var had = el.querySelector('.val');
-  var name = '<span class="nm">' + t[1] + '</span>';
 
-  if (!q || q.price == null) {
-    /* Keep the last good number rather than blanking a tile that was working:
-       a failed refresh is not the same as no data, and the stamp above the
-       grid is what tells the user the numbers have stopped moving. */
-    if (!had) el.innerHTML = name + '<span class="val">—</span>';
-    return;
-  }
 
-  var was = had ? parseFloat(had.textContent.replace(/[^\d.-]/g, '')) : NaN;
-  el.innerHTML = name +
-    '<span class="val">' + num(q.price, t[2]) + '</span>' +
-    '<span class="ch ' + cls(q.chgPct) + '">' + pct(q.chgPct, 1) + '</span>';
-  if (!isNaN(was) && Math.abs(was - q.price) > 1e-9) tickFlash(el, q.price > was);
-}
-
-/* A tick you can see. Without it there is no way to tell a live number that
-   happened to land on the same digits from a frozen one. */
-function tickFlash(el, up) {
-  el.classList.remove('tick-up', 'tick-dn');
-  void el.offsetWidth;                       // restart the animation
-  el.classList.add(up ? 'tick-up' : 'tick-dn');
-}
-
-function loadTickers(force) {
-  if (!buildTickers()) return;
-  var now = Date.now();
-  if (!force && TICKERS_AT && now - TICKERS_AT < TICKERS_TTL) return;
-  TICKERS_AT = now;                          // claim the slot before awaiting
-
-  /* The repo file first: one same-origin GET that nothing can block, so the
-     row has real numbers on it before any live request is even sent. */
-  /* Not forced: loadTickers is already behind its own 60s TTL, and checkAlerts
-     often fetched this same file moments ago. Forcing here downloaded it
-     twice on most tab changes. */
-  loadTickerFile(false);
-
-  var all = TICKERS.concat(TICKERS_MINI);
-
-  /* Live quotes for the whole row in one go. This runs even with nothing
-     configured, because USD/ILS has a keyless source of its own - so the
-     shekel tile works on a fresh install, before any setup at all. */
-  quoteMany(all.map(function (t) { return t[0]; })).then(function (got) {
-    var landed = 0;
-    all.forEach(function (t) {
-      var q = toQuote(got[t[0]]);
-      if (!q) {
-        /* Nothing came back for this one. paintTicker keeps whatever number
-           is already on the tile, so this only ever writes the dash - onto a
-           tile that has never had a number at all, which would otherwise sit
-           on its loading skeleton forever. */
-        paintTicker(t, null);
-        return;
-      }
-      landed++;
-      paintTicker(t, q);
-      TK_CACHE[t[0]] = { p: q.price, c: q.chgPct, t: Date.now() };
-      if (t === all[0] && q.state) MKT_STATE = q.state;
-    });
-    if (landed) {
-      try { store.set(LS.tk, TK_CACHE); } catch (e) {}
-      markFresh();
-    } else if (hasQuoteSource()) {
-      // Configured and yet nothing came back: try again shortly rather than
-      // leaving the file's older numbers up for the full minute.
-      TICKERS_AT = 0;
-      setTimeout(function () { loadTickers(false); }, 15000);
-    }
-  });
-
-  if (hasQuoteSource()) { paintMktState(); return; }
-
-  /* Nothing configured. The tiles with no server-side source go out through
-     the proxy chain as a last resort, spread apart so a proxy that does
-     answer is not rate-limited by our own burst. USD/ILS is skipped: it was
-     already handled above, without a proxy and without a key. */
-  var live = all.filter(function (t) { return t[3] === 'yahoo' && !FOREX_SYMS[t[0]]; });
-  var ok = 0, done = 0;
-  live.forEach(function (t, i) {
-    setTimeout(function () {
-      yahooQuote(t[0]).then(function (q) {
-        paintTicker(t, q);
-        if (q && q.price != null) {
-          ok++;
-          TK_CACHE[t[0]] = { p: q.price, c: q.chgPct, t: Date.now() };
-          try { store.set(LS.tk, TK_CACHE); } catch (e) {}
-          markFresh();
-        }
-      }).catch(function () { paintTicker(t, null); }).then(function () {
-        done++;
-        if (done < live.length) return;
-        /* Every proxy failed for every symbol - in practice a passing hiccup
-           rather than a lasting outage. Retry well before the normal 60s TTL
-           rather than leaving stale numbers up for the rest of the minute. */
-        if (!ok) { TICKERS_AT = 0; setTimeout(function () { loadTickers(false); }, 15000); }
-      });
-    }, i * 220);
-  });
-  paintMktState();
-}
 
 /* Records that a quote landed, without ever moving the stamp backwards: the
    file's own timestamp and a live proxy quote can arrive in either order, and
-   the stamp should always report the freshest thing on screen. */
-function markFresh(at) {
-  var t = at || Date.now();
-  if (t > TICKERS_OK) TICKERS_OK = t;
-  paintMktState();
+
+/* Whether the market is open, and when prices last landed.
+ *
+ * All that is left of the index tiles. It is not a quote - no symbol, no
+ * price - but it is the context that says whether a number on screen is
+ * moving or frozen, which matters most on the one card you would act on. */
+var MKT_STATE = '';
+var PRICES_AT = 0;
+
+function marketStateLabel(raw) {
+  var v = String(raw || '').toLowerCase();
+  if (!v) return '';
+  if (v === 'prepre' || v === 'postpost' || v.indexOf('closed') >= 0) {
+    return 'השוק סגור';
+  }
+  if (v.indexOf('pre') >= 0) return 'טרום מסחר';
+  if (v.indexOf('after') >= 0 || v.indexOf('post') >= 0) return 'אחרי הנעילה';
+  if (v.indexOf('open') >= 0 || v === 'regular') return 'השוק פתוח';
+  return '';
+}
+
+function paintMarketState() {
+  var el = $('#mktState');
+  if (!el) return;
+  if (!PRICES_AT) { el.textContent = 'טוען…'; return; }
+  var txt = marketStateLabel(MKT_STATE);
+  txt += (txt ? ' · ' : '') + 'עודכן ' +
+    new Date(PRICES_AT).toLocaleTimeString('he-IL',
+      { hour: '2-digit', minute: '2-digit' });
+  /* Said plainly rather than left to be noticed: a frozen price looks exactly
+     like a live one that has not moved. */
+  if (Date.now() - PRICES_AT > 45 * 60 * 1000) txt += ' · לא מתעדכן';
+  el.textContent = txt;
 }
 
 /* Every symbol a runner prices for us. Same origin, so this is the one
@@ -2270,26 +1939,10 @@ function loadTickerFileNow() {
       var at = d && d.generated ? Date.parse(d.generated) : NaN;
       if (isNaN(at)) at = Date.now();
 
-      TICKERS.concat(TICKERS_MINI).forEach(function (t) {
-        if (t[3] !== 'file') return;
-        var q = quotes[t[0]];
-        if (!q || q.p == null) { paintTicker(t, null); return; }
-        /* Never paint over something newer. The file is rebuilt every
-           fifteen minutes at best and the two requests race, so without this
-           a live quote from a second ago gets replaced by a file quote from
-           forty minutes ago purely because it finished second. */
-        var have = TK_CACHE[t[0]];
-        if (have && have.t > at) return;
-        paintTicker(t, { price: q.p, chgPct: q.c });
-        TK_CACHE[t[0]] = { p: q.p, c: q.c, t: at };
-      });
-      try { store.set(LS.tk, TK_CACHE); } catch (e) {}
-
-      /* The file carries the watchlist and open trades as well, so the same
-         download that paints the tiles also prices everything else on screen.
-         Only filled in where a live quote has not already beaten it, since a
-         proxy that happens to be working is fresher than a file rebuilt every
-         fifteen minutes. */
+      /* The watchlist, the alerted symbols and the open swings - nothing
+         else. The runner prices exactly those, and a live quote already in
+         hand is fresher than a file rebuilt every fifteen minutes, so it is
+         never painted over. */
       var painted = false;
       watchedSymbols().forEach(function (sym) {
         var q = quotes[sym];
@@ -2302,7 +1955,8 @@ function loadTickerFileNow() {
       if (painted) { renderAlerts(); paintTrades(); renderWatchlist(); }
 
       if (d && d.marketStatus) MKT_STATE = d.marketStatus;
-      markFresh(at);
+      if (at > PRICES_AT) PRICES_AT = at;
+      paintMarketState();
       return d;
     })
     .catch(function () {
@@ -2315,18 +1969,6 @@ function loadTickerFileNow() {
 /* The old stamp was written the moment the requests went out, so it read
    "updated 16:31" beside numbers that had never arrived - a fresh-looking
    time next to stale prices. It now reports when a quote last landed, and
-   says plainly when that has stopped happening. */
-function paintMktState() {
-  var el = $('#mktState');
-  if (!el) return;
-  if (!TICKERS_OK) { el.textContent = 'טוען…'; return; }
-  var txt = marketStateLabel(MKT_STATE);
-  txt += (txt ? ' · ' : '') + 'עודכן ' +
-    new Date(TICKERS_OK).toLocaleTimeString('he-IL',
-      { hour: '2-digit', minute: '2-digit' });
-  if (Date.now() - TICKERS_OK > 4 * TICKERS_TTL) txt += ' · לא מתעדכן';
-  el.textContent = txt;
-}
 
 /* Market breadth, derived from the nightly snapshot.
    How many of the ~500 companies are above their own moving averages says more
@@ -3119,8 +2761,8 @@ function saveQuoteApi() {
     say('עובד — SPY ' + money(price) + '. המחירים חיים מעכשיו.', true);
     var st = $('#apiState');
     if (st) st.textContent = worker ? 'Worker' : 'מפתח Finnhub';
-    TICKERS_AT = 0; FILE_AT = 0;
-    loadTickers(true);
+    FILE_AT = 0;
+    loadTickerFile(true);
     checkAlerts(true);
     haptic(12);
   }).catch(function (e) {
@@ -3200,7 +2842,6 @@ function refreshSnapshot() {
 function clearCache() {
   try {
     localStorage.removeItem(LS.snap);
-    localStorage.removeItem(LS.proxy);
   } catch (e) {}
   if (window.caches && caches.keys) {
     caches.keys().then(function (keys) {

@@ -161,90 +161,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .card-h .sub { font-size: .72rem; font-weight: 600; color: var(--muted); }
 
-/* --------------------------------------------------------------- tickers */
-.tk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tk {
-  background: var(--surface-2); border-radius: var(--r-md);
-  padding: 13px 14px; min-height: 76px;
-}
-.tk .nm { font-size: .76rem; font-weight: 600; color: var(--ink-2); }
-.tk .val {
-  display: block; margin-top: 5px;
-  font-size: 1.32rem; font-weight: 800; line-height: 1.1;
-  font-variant-numeric: tabular-nums; letter-spacing: -.03em;
-  direction: ltr; unicode-bidi: isolate;
-}
-.tk .ch {
-  display: inline-block; margin-top: 3px;
-  font-size: .78rem; font-weight: 700;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
-.tk .ch.up { color: var(--gain); }
-.tk .ch.down { color: var(--loss); }
-.tk .skel {
-  display: block; height: 20px; margin-top: 6px; border-radius: 7px;
-  background: linear-gradient(90deg, #e8efe9 25%, #f3f8f4 50%, #e8efe9 75%);
-  background-size: 200% 100%; animation: sh 1.3s linear infinite;
-}
-@keyframes sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-
-/* A refreshed tile flashes in the direction it moved, so a live number is
-   distinguishable from a stuck one at a glance. */
-.tk.tick-up { animation: tickUp .7s ease-out; }
-.tk.tick-dn { animation: tickDn .7s ease-out; }
-@keyframes tickUp {
-  0%   { background: color-mix(in srgb, var(--gain) 22%, var(--surface-2)); }
-  100% { background: var(--surface-2); }
-}
-@keyframes tickDn {
-  0%   { background: color-mix(in srgb, var(--loss) 22%, var(--surface-2)); }
-  100% { background: var(--surface-2); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tk.tick-up, .tk.tick-dn { animation: none; }
-}
-
-/* A compact strip for the secondary quotes - currency, gold, oil. */
-.tk-strip {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
-  gap: 8px; margin-top: 10px;
-}
-.tk-mini {
-  border-radius: var(--r-sm);
-  padding: 9px 10px; text-align: center;
-  min-height: 0;
-}
-.tk-mini .nm {
-  font-size: .68rem;
-  display: block; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis;
-}
-.tk-mini .val { font-size: .95rem; margin-top: 2px; }
-.tk-mini .ch { display: block; font-size: .68rem; margin-top: 1px; }
-.tk-mini .skel { height: 15px; margin-top: 4px; }
-
-/* ------------------------------------------------------------------ chips */
-/* A chip is still the quick-alert button on the symbol card, the "open a
-   swing" prompt on an empty home screen, and the stop-move suggestions on a
-   trade - it outlived the screener it was built for. */
-.chips { display: flex; flex-wrap: wrap; gap: 7px; }
-.chip {
-  padding: 7px 13px; border-radius: 999px;
-  background: var(--surface-2); color: var(--ink-2);
-  font-size: .8rem; font-weight: 700;
-}
-.chip.on { background: var(--primary); color: #fff; }
-/* A saved screen is one chip carrying two targets: load, and delete. */
-.chip.saved { display: inline-flex; align-items: center; gap: 0; padding: 0; }
-.chip.saved > button {
-  padding: 7px 6px 7px 13px; font: inherit; font-weight: 700; color: inherit;
-}
-.chip.saved > button.del {
-  padding: 7px 11px 7px 6px; color: var(--muted); font-size: .78rem;
-}
-.chip.saved > button.del:active { color: var(--alert); }
-.chip:active { transform: scale(.95); }
-
 /* ----------------------------------------------------------------- modal */
 .modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
 .modal.hidden { display: none; }
@@ -314,16 +230,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .q-chg { font-size: .95rem; font-weight: 700; direction: ltr; unicode-bidi: isolate; }
 .q-chg.up { color: var(--gain); }
 .q-chg.down { color: var(--loss); }
-.q-meta {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-  margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line);
-}
-.q-meta .d { text-align: center; }
-.q-meta .lb { font-size: .68rem; color: var(--muted); }
-.q-meta .vl {
-  display: block; margin-top: 3px; font-size: .92rem; font-weight: 800;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
 
 /* The next report date, in the quote header. */
 .earn {
@@ -444,7 +350,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   display: flex; align-items: center; gap: 5px;
   font-size: .82rem; font-weight: 600; color: var(--ink-2);
 }
-.frow .lb-t { min-width: 0; }
 .fhelp .rng {
   display: block; margin-bottom: 5px;
   font-size: .72rem; font-weight: 700; color: var(--primary-500);
@@ -492,19 +397,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .ern:last-child { margin-bottom: 0; }
 .ern:active { background: var(--primary-soft); transform: scale(.98); }
-.ern-d {
-  width: 44px; height: 44px; border-radius: 12px; flex: none;
-  display: grid; place-items: center; align-content: center;
-  background: var(--surface); line-height: 1.05;
-}
-.ern-d b {
-  font-size: 1.05rem; font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.ern-d i { font-style: normal; font-size: .6rem; color: var(--muted); }
 /* Today and tomorrow are the ones worth reacting to. */
-.ern-d.soon { background: rgba(207, 138, 31, .16); }
-.ern-d.soon b { color: #a06a12; }
 .ern-id { min-width: 0; }
 .ern-id > span { display: block; }
 .ern .sym { font-weight: 800; font-size: .88rem; }
