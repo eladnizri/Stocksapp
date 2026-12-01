@@ -2,17 +2,13 @@ name: Probe data sources
 
 # Diagnostic only. Run by hand to verify which free endpoints work from a
 # runner, and which fields they populate, before relying on them.
+#
+# By hand means by hand: no push trigger. Several of these steps report bad
+# news by exiting non-zero - the CORS proxies being down is the finding, not
+# a broken build - so running them on every push to a branch sent a failure
+# email for a result that was both expected and correct.
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/**']
-    paths:
-      - 'scripts/probe_sources.py'
-      - 'scripts/probe_browser_apis.py'
-      - 'scripts/probe_sector.py'
-      - 'scripts/probe_analyst.py'
-      - 'scripts/probe_universe.py'
-      - '.github/workflows/probe.yml'
 
 jobs:
   probe:

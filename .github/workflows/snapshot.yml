@@ -66,12 +66,6 @@ jobs:
           fi
 
       - name: Build snapshot
-        env:
-          # SEC asks for a contact address in the User-Agent. It used to be
-          # hardcoded in the script, which publishes it to anyone reading this
-          # public repo. Add it under Settings -> Secrets -> Actions as
-          # SEC_CONTACT; the scan runs without it, just less politely.
-          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
         run: python scripts/build_snapshot.py --limit ${{ steps.cfg.outputs.limit }}
 
       - name: Inspect output
@@ -98,7 +92,7 @@ jobs:
           # If any of them reappear, something has been wired back up by
           # accident and the file is paying for data nothing reads.
           stale = sorted({k for r in rows for k in r} -
-                         {'s', 'n', 'i', 'sec', 'er', 't'})
+                         {'s', 'n', 'sec', 'er', 't'})
           print(f"\nunexpected top-level keys: {stale or 'none'}")
 
           print("\nfull sample row")

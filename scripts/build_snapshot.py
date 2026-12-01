@@ -34,20 +34,10 @@ from build_tickers import watched_symbols
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 
-# SEC's fair-access policy asks for a contact address in the User-Agent, so
-# one has to be sent - but this repository is public, and the address was
-# committed in plain text where any scraper reading GitHub could harvest it.
-# It comes from the environment instead. Set SEC_CONTACT as a repository
-# secret; without it the scan still runs, and SEC may rate-limit it harder.
-SEC_CONTACT = os.environ.get("SEC_CONTACT", "").strip()
-SEC_UA = ("Stocksapp-Screener/1.0" +
-          (f" ({SEC_CONTACT})" if SEC_CONTACT else ""))
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
               "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 "
               "Safari/537.36")
 
-# SEC asks for <=10 requests/second. Stay well under.
-SEC_DELAY = 0.12
 # Per-thread pause for the one-request-per-company sector lookup:
 # SECTOR_WORKERS / SECTOR_DELAY must stay below 10 requests/second.
 SECTOR_WORKERS = 4
@@ -56,12 +46,6 @@ SECTOR_DELAY = 0.5
 
 def log(msg):
     print(msg, flush=True)
-
-
-def sec_session():
-    s = requests.Session()
-    s.headers.update({"User-Agent": SEC_UA, "Accept-Encoding": "gzip, deflate"})
-    return s
 
 
 def web_session():
@@ -267,11 +251,6 @@ def build_universe(session):
 
     log(f"    total unique: {len(members)}")
     return {k: v for k, v in members.items()}
-
-
-# ==========================================================================
-# SEC: ticker -> CIK
-# ==========================================================================
 # --------------------------------------------------------- wide universe
 # The index universe above is what a fundamental screen wants: 500 large caps
 # with SEC filings behind every number. A technical screen wants the opposite -
@@ -360,133 +339,6 @@ def _find_rows(node, depth=0):
     return None
 
 
-def sec_cik_map(session):
-    """Returns {ticker: (cik, company name)} - the same file carries both."""
-    log("[2/8] SEC ticker -> CIK map")
-    r = session.get("https://www.sec.gov/files/company_tickers.json", timeout=40)
-    r.raise_for_status()
-    m = {}
-    for row in r.json().values():
-        sym = row["ticker"].upper().replace(".", "-")
-        m[sym] = (int(row["cik_str"]), (row.get("title") or "").strip())
-    log(f"    {len(m)} tickers mapped")
-    return m
-
-
-# ==========================================================================
-# SEC: fundamentals via the frames API
-# ==========================================================================
-def recent_periods(n_quarters, instant):
-    """Calendar period labels the frames API understands, newest first.
-    Balance-sheet concepts are point-in-time and take an 'I' suffix."""
-    today = dt.date.today()
-    q = (today.month - 1) // 3 + 1
-    y = today.year
-    out = []
-    # The most recent quarter is rarely filed yet; start one back.
-    q -= 1
-    if q == 0:
-        q, y = 4, y - 1
-    for _ in range(n_quarters):
-        out.append(f"CY{y}Q{q}" + ("I" if instant else ""))
-        q -= 1
-        if q == 0:
-            q, y = 4, y - 1
-    return out
-
-
-def fetch_frame(session, taxo, tag, unit, period):
-    url = (f"https://data.sec.gov/api/xbrl/frames/{taxo}/{tag}/{unit}/"
-           f"{period}.json")
-    try:
-        r = session.get(url, timeout=40)
-    except Exception:
-        return None
-    if r.status_code != 200:
-        return None
-    try:
-        return r.json().get("data", [])
-    except Exception:
-        return None
-
-
-# Each metric lists the XBRL tags companies actually use, in preference order.
-# Filers are inconsistent, so every metric needs alternates or coverage craters.
-FLOW_METRICS = {
-    # Banks and insurers do not file a plain "Revenues" line at all, which is
-    # why revenue coverage sat at 65% and dragged margins and growth with it.
-    "revenue": ("us-gaap", ["RevenueFromContractWithCustomerExcludingAssessedTax",
-                            "Revenues", "SalesRevenueNet",
-                            "RevenueFromContractWithCustomerIncludingAssessedTax",
-                            "RevenuesNetOfInterestExpense",
-                            "InterestAndDividendIncomeOperating",
-                            "SalesRevenueGoodsNet",
-                            "SalesRevenueServicesNet",
-                            "TotalRevenuesAndOtherIncome"],
-                "USD"),
-    "netIncome": ("us-gaap", ["NetIncomeLoss",
-                              "ProfitLoss",
-                              "NetIncomeLossAvailableToCommonStockholdersBasic"],
-                  "USD"),
-    "grossProfit": ("us-gaap", ["GrossProfit"], "USD"),
-    "costOfRevenue": ("us-gaap", ["CostOfRevenue", "CostOfGoodsAndServicesSold",
-                                  "CostOfServices"], "USD"),
-    "operatingIncome": ("us-gaap", ["OperatingIncomeLoss"], "USD"),
-    "opCashFlow": ("us-gaap",
-                   ["NetCashProvidedByUsedInOperatingActivities",
-                    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"],
-                   "USD"),
-    "capex": ("us-gaap", ["PaymentsToAcquirePropertyPlantAndEquipment",
-                          "PaymentsToAcquireProductiveAssets",
-                          "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets"],
-              "USD"),
-    "eps": ("us-gaap", ["EarningsPerShareDiluted", "EarningsPerShareBasic",
-                        "EarningsPerShareBasicAndDiluted"],
-            "USD-per-shares"),
-}
-
-INSTANT_METRICS = {
-    "assets": ("us-gaap", ["Assets"], "USD"),
-    "liabilities": ("us-gaap", ["Liabilities"], "USD"),
-    "equity": ("us-gaap", ["StockholdersEquity",
-                           "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
-               "USD"),
-    "cash": ("us-gaap", ["CashAndCashEquivalentsAtCarryingValue",
-                         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
-             "USD"),
-    "assetsCurrent": ("us-gaap", ["AssetsCurrent"], "USD"),
-    "liabilitiesCurrent": ("us-gaap", ["LiabilitiesCurrent"], "USD"),
-    "longTermDebt": ("us-gaap", ["LongTermDebtNoncurrent", "LongTermDebt",
-                                 "LongTermDebtAndCapitalLeaseObligations",
-                                 "DebtLongtermAndShorttermCombinedAmount"], "USD"),
-    "shares": ("dei", ["EntityCommonStockSharesOutstanding"], "shares"),
-}
-
-# Quarterly frames are the freshest but sparse: the API buckets by calendar
-# quarter, so any filer on an off-cycle fiscal calendar is simply absent.
-# Annual frames cover far more companies and give clean year-over-year growth,
-# so collect both and prefer whichever is available.
-# Merging across alternate tags multiplies the request count, so trim the
-# period lists to what the maths actually needs: 6 quarters covers a TTM with
-# slack for a late filing, and 3 annual periods covers year-over-year growth.
-FLOW_QUARTERS = 6
-INSTANT_QUARTERS = 4
-ANNUAL_YEARS = 3
-
-
-def annual_periods(n):
-    """Annual calendar frames, newest first. The current year is never filed
-    yet, so start from last year."""
-    y = dt.date.today().year - 1
-    return [f"CY{y - i}" for i in range(n)]
-
-
-# ---------------------------------------------------------------- sectors
-# Ten buckets, chosen to be the ones an investor actually screens on. Nasdaq's
-# own labels and SEC's SIC ranges both fold into these.
-SECTORS = ["טכנולוגיה", "בריאות", "פיננסים", "נדל\u05f4ן", "אנרגיה",
-           "תשתיות", "תקשורת", "צריכה", "תעשייה", "חומרים"]
-
 NASDAQ_SECTOR_HE = {
     "technology": "טכנולוגיה",
     "computer and technology": "טכנולוגיה",
@@ -518,238 +370,6 @@ NASDAQ_SECTOR_HE = {
     "basic industries": "חומרים",
     "materials": "חומרים",
 }
-
-# SIC is organised by product, not by market sector, so the ranges have to be
-# picked deliberately: pharma sits inside Chemicals, and software inside
-# Business Services.
-SIC_RANGES = [
-    ((2833, 2836), "בריאות"), ((3826, 3827), "בריאות"),
-    ((3840, 3851), "בריאות"), ((8000, 8099), "בריאות"),
-    ((8731, 8731), "בריאות"),
-    ((3570, 3579), "טכנולוגיה"), ((3600, 3699), "טכנולוגיה"),
-    ((7370, 7379), "טכנולוגיה"), ((3820, 3825), "טכנולוגיה"),
-    # Health insurers file under an insurance SIC, but an investor reads them
-    # as health care. The narrow range wins over 6000-6499.
-    ((6324, 6324), "בריאות"),
-    ((6500, 6599), "נדל\u05f4ן"), ((6798, 6798), "נדל\u05f4ן"),
-    ((6000, 6499), "פיננסים"), ((6700, 6799), "פיננסים"),
-    ((1200, 1399), "אנרגיה"), ((2900, 2999), "אנרגיה"),
-    ((4600, 4699), "אנרגיה"),
-    ((4900, 4999), "תשתיות"),
-    ((2700, 2799), "תקשורת"), ((4800, 4899), "תקשורת"),
-    ((7810, 7841), "תקשורת"),
-    ((2000, 2199), "צריכה"), ((2300, 2399), "צריכה"),
-    ((5000, 5999), "צריכה"), ((7000, 7099), "צריכה"),
-    ((7900, 7999), "צריכה"),
-    ((2800, 2899), "חומרים"), ((1000, 1099), "חומרים"),
-    ((1400, 1499), "חומרים"), ((2400, 2699), "חומרים"),
-    ((3300, 3399), "חומרים"),
-    ((1500, 1799), "תעשייה"), ((3400, 3569), "תעשייה"),
-    ((3580, 3599), "תעשייה"), ((3700, 3799), "תעשייה"),
-    ((4000, 4599), "תעשייה"), ((8700, 8730), "תעשייה"),
-]
-
-
-def submissions_url(cik):
-    """The submissions endpoint needs the CIK zero-padded to ten digits.
-
-    sec_cik_map stores it as a plain int because the frames API keys on that,
-    and passing it through unpadded 404s for every company - which sent every
-    sector to the fallback while looking like it had merely 'errored'."""
-    return f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json"
-
-
-def sector_from_sic(sic):
-    """Narrowest matching range wins.
-
-    Some ranges deliberately sit inside others - pharma (2833-2836) inside
-    chemicals, REITs (6798) inside finance - and the specific one must win.
-    Picking by width says so outright instead of depending on list order, which
-    a later edit could reorder without anyone noticing."""
-    try:
-        code = int(sic)
-    except (TypeError, ValueError):
-        return None
-    best, best_width = None, None
-    for (lo, hi), name in SIC_RANGES:
-        if lo <= code <= hi:
-            width = hi - lo
-            if best_width is None or width < best_width:
-                best, best_width = name, width
-    return best
-
-
-def fetch_sectors(web, sec, symbols, sym_cik):
-    """Sector per symbol, most trustworthy source first.
-
-    Nasdaq answers for the whole market in one request, which is tempting, but
-    its taxonomy disagrees with how these companies are normally classified:
-    it filed Agilent, a lab-instruments maker, under industrials rather than
-    health care, sent Sherwin-Williams to consumer rather than materials, and
-    left materials with five names out of the S&P 500's ~25. SEC's SIC code is
-    authoritative and costs one request per company, which a nightly job can
-    afford. Take SIC first and let Nasdaq fill whatever SEC cannot resolve."""
-    log("[3/8] Sectors")
-    out = {}
-
-    with_cik = [s for s in symbols if s in sym_cik]
-    log(f"    asking SEC for the SIC of {len(with_cik)} companies")
-
-    # SEC asks for no more than 10 requests a second. The first version fired
-    # six threads with no pause and no retry, so a large share came back 403,
-    # returned None, and were silently filled in by Nasdaq's wrong answer -
-    # which is exactly how Agilent ended up in industrials. Stay under the
-    # limit, retry the throttled ones, and count what still fails.
-    failures = {"throttled": 0, "error": 0, "unmapped": 0}
-    lock = threading.Lock()
-    local = threading.local()
-
-    def one(sym):
-        if not hasattr(local, "s"):
-            local.s = sec_session()
-        cik = sym_cik[sym]
-        for attempt in range(4):
-            time.sleep(SECTOR_DELAY)
-            try:
-                r = local.s.get(submissions_url(cik), timeout=30)
-            except Exception:
-                continue
-            if r.status_code in (403, 429, 503):
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            if r.status_code != 200:
-                with lock:
-                    failures["error"] += 1
-                return sym, None
-            try:
-                sic = r.json().get("sic")
-            except Exception:
-                with lock:
-                    failures["error"] += 1
-                return sym, None
-            hebrew = sector_from_sic(sic)
-            if hebrew is None:
-                with lock:
-                    failures["unmapped"] += 1
-                log(f"      unmapped SIC {sic} for {sym}")
-            return sym, hebrew
-        with lock:
-            failures["throttled"] += 1
-        return sym, None
-
-    done = 0
-    with ThreadPoolExecutor(max_workers=SECTOR_WORKERS) as ex:
-        for sym, hebrew in ex.map(one, with_cik):
-            done += 1
-            if hebrew:
-                out[sym] = hebrew
-            if done % 150 == 0:
-                log(f"    ...{done}/{len(with_cik)}, {len(out)} classified")
-    log(f"    SEC classified {len(out)}/{len(symbols)}  "
-        f"(throttled {failures['throttled']}, errors {failures['error']}, "
-        f"unmapped SIC {failures['unmapped']})")
-    if with_cik and len(out) < len(with_cik) * 0.8:
-        log(f"    WARNING: SEC resolved only {len(out)}/{len(with_cik)} - the "
-            f"fallback is doing the work, and its taxonomy disagrees")
-    if failures["throttled"] > len(with_cik) * 0.02:
-        log("    WARNING: throttling is losing companies to the fallback")
-    log(f"    SEC classified {len(out)}/{len(symbols)}")
-
-    missing = [s for s in symbols if s not in out]
-    if missing:
-        log(f"    {len(missing)} unresolved; trying Nasdaq")
-        try:
-            r = web.get("https://api.nasdaq.com/api/screener/stocks"
-                        "?tableonly=true&limit=25000&download=true", timeout=60)
-            rows = []
-            if r.status_code == 200:
-                def find(node, depth=0):
-                    if depth > 6:
-                        return None
-                    if isinstance(node, list):
-                        if node and isinstance(node[0], dict) and "symbol" in node[0]:
-                            return node
-                        return None
-                    if isinstance(node, dict):
-                        for k in ("rows", "data", "records", "table"):
-                            if k in node:
-                                f = find(node[k], depth + 1)
-                                if f:
-                                    return f
-                        for v in node.values():
-                            f = find(v, depth + 1)
-                            if f:
-                                return f
-                    return None
-                rows = find(r.json()) or []
-            want = set(missing)
-            added = 0
-            for row in rows:
-                sym = str(row.get("symbol", "")).upper().replace(".", "-")
-                if sym not in want:
-                    continue
-                he = NASDAQ_SECTOR_HE.get(str(row.get("sector", "")).strip().lower())
-                if he:
-                    out[sym] = he
-                    added += 1
-            log(f"    Nasdaq filled {added}")
-        except Exception as e:
-            log(f"    Nasdaq unavailable: {type(e).__name__}")
-
-    dist = {}
-    for v in out.values():
-        dist[v] = dist.get(v, 0) + 1
-    log(f"    {len(out)}/{len(symbols)} symbols have a sector")
-    for k, v in sorted(dist.items(), key=lambda x: -x[1]):
-        log(f"      {v:4}  {k}")
-    return out
-
-
-# ------------------------------------------------- analysts and earnings
-def fetch_analyst(symbols, workers=6):
-    """Consensus price target and the buy/hold/sell split, per company.
-
-    The app used to ask Yahoo for this from the device, but Yahoo gates that
-    endpoint behind a cookie+crumb, so the card almost always read
-    "unavailable". Nasdaq serves it plainly, and once a night is often enough
-    for a figure that moves on analyst revisions."""
-    log("[4/8] Analyst targets")
-    out = {}
-    lock = threading.Lock()
-    local = threading.local()
-
-    def one(sym):
-        if not hasattr(local, "s"):
-            local.s = web_session()
-        try:
-            r = local.s.get(
-                f"https://api.nasdaq.com/api/analyst/{sym}/targetprice",
-                timeout=25)
-            if r.status_code != 200:
-                return sym, None
-            c = ((r.json().get("data") or {}).get("consensusOverview")) or {}
-        except Exception:
-            return sym, None
-        target = c.get("priceTarget")
-        if not target:
-            return sym, None
-        rec = {"mean": target,
-               "lo": c.get("lowPriceTarget"),
-               "hi": c.get("highPriceTarget"),
-               "buy": c.get("buy"), "hold": c.get("hold"), "sell": c.get("sell")}
-        return sym, {k: v for k, v in rec.items() if v is not None}
-
-    done = 0
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        for sym, rec in ex.map(one, symbols):
-            done += 1
-            if rec:
-                with lock:
-                    out[sym] = rec
-            if done % 150 == 0:
-                log(f"    ...{done}/{len(symbols)}, {len(out)} with a target")
-    log(f"    {len(out)}/{len(symbols)} have an analyst target")
-    return out
 
 
 def fetch_earnings_dates(session, days=80):
@@ -793,166 +413,6 @@ def fetch_earnings_dates(session, days=80):
         time.sleep(0.2)
     log(f"    {asked} weekdays checked, {len(out)} companies scheduled")
     return out
-
-
-def collect_fundamentals(session, wanted_ciks):
-    """Returns {cik: {"q": {...}, "a": {...}, "i": {...}}} where each inner map
-    is {metric: [(period, value), ...]} sorted newest first."""
-    log("[6/8] SEC fundamentals via frames")
-    out = {}
-
-    def store(cik, bucket, metric, period, val):
-        out.setdefault(cik, {}).setdefault(bucket, {}) \
-           .setdefault(metric, []).append((period, val))
-
-    jobs = []
-    for metric, (taxo, tags, unit) in FLOW_METRICS.items():
-        for period in recent_periods(FLOW_QUARTERS, instant=False):
-            jobs.append(("q", metric, taxo, tags, unit, period))
-        for period in annual_periods(ANNUAL_YEARS):
-            jobs.append(("a", metric, taxo, tags, unit, period))
-    for metric, (taxo, tags, unit) in INSTANT_METRICS.items():
-        for period in recent_periods(INSTANT_QUARTERS, instant=True):
-            jobs.append(("i", metric, taxo, tags, unit, period))
-
-    # Every alternate tag has to be fetched and merged, not raced. Stopping at
-    # the first tag that returned anything looks reasonable but silently drops
-    # every filer that uses a different one - which is most banks and insurers.
-    # Earlier tags win where a company reports under several.
-    filled = set()
-    total_reqs = sum(len(j[3]) for j in jobs)
-    log(f"    {len(jobs)} metric-periods, {total_reqs} frame requests")
-    hits = 0
-    done = 0
-    for bucket, metric, taxo, tags, unit, period in jobs:
-        for tag in tags:
-            data = fetch_frame(session, taxo, tag, unit, period)
-            time.sleep(SEC_DELAY)
-            done += 1
-            if not data:
-                continue
-            hits += 1
-            for row in data:
-                cik = row.get("cik")
-                if cik not in wanted_ciks or row.get("val") is None:
-                    continue
-                key = (cik, bucket, metric, period)
-                if key in filled:
-                    continue
-                filled.add(key)
-                store(cik, bucket, metric, period, row["val"])
-            if done % 60 == 0:
-                log(f"    ...{done}/{total_reqs} requests, "
-                    f"{len(out)} companies with data")
-
-    for cik, buckets in out.items():
-        for bucket in buckets.values():
-            for series in bucket.values():
-                series.sort(key=lambda x: x[0], reverse=True)
-
-    log(f"    {hits}/{total_reqs} frames returned data; "
-        f"{len(out)} companies covered")
-    return out
-
-
-def ttm(series, n=4):
-    """Sum the n most recent quarterly values, if we have that many."""
-    if not series or len(series) < n:
-        return None
-    return sum(v for _, v in series[:n])
-
-
-def latest(series):
-    return series[0][1] if series else None
-
-
-def derive_fundamentals(raw):
-    """Turn raw SEC facts into the metrics the app displays.
-
-    Quarterly data is preferred for freshness; annual data fills the many gaps
-    the calendar-quarter bucketing leaves behind, and drives growth rates."""
-    q = raw.get("q", {})
-    a = raw.get("a", {})
-    inst = raw.get("i", {})
-    f = {}
-
-    def flow(metric):
-        """Trailing twelve months, falling back to the latest full year."""
-        v = ttm(q.get(metric, []))
-        return v if v is not None else latest(a.get(metric, []))
-
-    def yoy(metric):
-        """Year-over-year growth from annual filings, else TTM vs prior TTM."""
-        ann = a.get(metric, [])
-        if len(ann) >= 2 and ann[1][1]:
-            return ((ann[0][1] - ann[1][1]) / abs(ann[1][1])) * 100
-        qs = q.get(metric, [])
-        if len(qs) >= 8:
-            cur, prev = ttm(qs), ttm(qs[4:], 4)
-            if cur is not None and prev:
-                return ((cur - prev) / abs(prev)) * 100
-        return None
-
-    rev_ttm = flow("revenue")
-    ni_ttm = flow("netIncome")
-    gp_ttm = flow("grossProfit")
-    if gp_ttm is None:
-        cor = flow("costOfRevenue")
-        if rev_ttm is not None and cor is not None:
-            gp_ttm = rev_ttm - cor
-    oi_ttm = flow("operatingIncome")
-    ocf_ttm = flow("opCashFlow")
-    capex_ttm = flow("capex")
-    eps_ttm = flow("eps")
-
-    assets = latest(inst.get("assets", []))
-    liabilities = latest(inst.get("liabilities", []))
-    equity = latest(inst.get("equity", []))
-    cash = latest(inst.get("cash", []))
-    ac = latest(inst.get("assetsCurrent", []))
-    lc = latest(inst.get("liabilitiesCurrent", []))
-    ltd = latest(inst.get("longTermDebt", []))
-    shares = latest(inst.get("shares", []))
-
-    f["revTTM"] = rev_ttm
-    f["niTTM"] = ni_ttm
-    f["epsTTM"] = eps_ttm
-    f["shares"] = shares
-    f["equity"] = equity
-    f["cash"] = cash
-    f["debt"] = ltd
-
-    if ocf_ttm is not None and capex_ttm is not None:
-        f["fcf"] = ocf_ttm - capex_ttm
-    elif ocf_ttm is not None:
-        f["fcf"] = ocf_ttm
-
-    def pct(a, b):
-        if a is None or not b:
-            return None
-        return (a / b) * 100
-
-    f["grossMargin"] = pct(gp_ttm, rev_ttm)
-    f["opMargin"] = pct(oi_ttm, rev_ttm)
-    f["netMargin"] = pct(ni_ttm, rev_ttm)
-    f["fcfMargin"] = pct(f.get("fcf"), rev_ttm)
-    f["roe"] = pct(ni_ttm, equity)
-    f["roa"] = pct(ni_ttm, assets)
-
-    if equity and equity > 0:
-        if ltd is not None:
-            f["debtToEquity"] = (ltd / equity) * 100
-        elif liabilities is not None:
-            # No debt tag filed: total liabilities is a coarser stand-in.
-            f["liabToEquity"] = (liabilities / equity) * 100
-    if lc and ac:
-        f["currentRatio"] = ac / lc
-
-    f["revGrowth"] = yoy("revenue")
-    f["niGrowth"] = yoy("netIncome")
-    f["epsGrowth"] = yoy("eps")
-
-    return {k: v for k, v in f.items() if v is not None}
 
 
 # ==========================================================================
@@ -1148,78 +608,6 @@ KEEP_TECHNICALS = {
 
 
 # ==========================================================================
-# Scoring
-# ==========================================================================
-def band(v, lo, hi, invert=False):
-    """Map a value onto 0..100 between lo and hi."""
-    if v is None:
-        return None
-    x = (v - lo) / (hi - lo) if hi != lo else 0.0
-    x = max(0.0, min(1.0, x))
-    return round((1 - x if invert else x) * 100)
-
-
-def avg(vals):
-    vals = [v for v in vals if v is not None]
-    return round(sum(vals) / len(vals)) if vals else None
-
-
-def score_row(r):
-    """Six transparent sub-scores, each 0..100, then a weighted blend.
-    Deliberately simple and inspectable - the app shows every component."""
-    f, t = r.get("f", {}), r.get("t", {})
-    pe = r.get("pe")
-    ps = r.get("ps")
-    pb = r.get("pb")
-
-    value = avg([
-        band(pe, 45, 8, invert=False) if pe and pe > 0 else None,
-        band(ps, 15, 1, invert=False) if ps and ps > 0 else None,
-        band(pb, 12, 1, invert=False) if pb and pb > 0 else None,
-    ])
-    growth = avg([
-        band(f.get("revGrowth"), -10, 40),
-        band(f.get("epsGrowth"), -20, 60),
-    ])
-    profit = avg([
-        band(f.get("grossMargin"), 10, 70),
-        band(f.get("opMargin"), 0, 35),
-        band(f.get("netMargin"), 0, 30),
-        band(f.get("roe"), 0, 35),
-    ])
-    leverage = f.get("debtToEquity")
-    if leverage is None and f.get("liabToEquity") is not None:
-        # Total liabilities run much larger than debt alone, so widen the band.
-        leverage = f["liabToEquity"] / 2.5
-    health = avg([
-        band(leverage, 200, 0),
-        band(f.get("currentRatio"), 0.6, 3.0),
-        band(f.get("fcfMargin"), -5, 30),
-    ])
-    momentum = avg([
-        band(t.get("vma50"), -20, 20),
-        band(t.get("vma200"), -30, 40),
-        band(t.get("from52High"), -60, 0),
-        band(t.get("chg6m"), -30, 50),
-    ])
-    quality = avg([profit, health])
-
-    parts = {"value": value, "growth": growth, "profit": profit,
-             "health": health, "momentum": momentum}
-    weights = {"value": 0.2, "growth": 0.2, "profit": 0.25,
-               "health": 0.15, "momentum": 0.2}
-    num = den = 0.0
-    for k, w in weights.items():
-        if parts[k] is not None:
-            num += parts[k] * w
-            den += w
-    total = round(num / den) if den >= 0.5 else None
-    parts["total"] = total
-    parts["quality"] = quality
-    return {k: v for k, v in parts.items() if v is not None}
-
-
-# ==========================================================================
 # Assembly
 # ==========================================================================
 def round_sig(v, nd=4):
@@ -1256,79 +644,6 @@ def round_technicals(t):
     return out
 
 
-def load_previous(path):
-    """The snapshot from the last run, read before this run overwrites it."""
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except Exception:
-        return None
-
-
-def compute_changes(prev, rows, top=14, cap=40):
-    """What moved since the previous run.
-
-    This job is the only place that ever holds two snapshots at once, so the
-    diff is computed here rather than asking every device to keep yesterday's
-    copy and work it out again. A first run has nothing to compare against and
-    returns None, which the app renders as "no comparison yet" rather than as
-    an empty result.
-    """
-    if not prev or not prev.get("rows"):
-        return None
-    old = {r["s"]: r for r in prev["rows"]}
-    if not old:
-        return None
-
-    score, ma_up, ma_dn, hi52, lo52 = [], [], [], [], []
-
-    for r in rows:
-        o = old.get(r["s"])
-        if not o:
-            continue
-
-        new_s = (r.get("sc") or {}).get("total")
-        old_s = (o.get("sc") or {}).get("total")
-        if new_s is not None and old_s is not None and new_s != old_s:
-            score.append({"s": r["s"], "a": old_s, "b": new_s})
-
-        nt, ot = r.get("t") or {}, o.get("t") or {}
-        np_, op = nt.get("price"), ot.get("price")
-        nm, om = nt.get("ma200"), ot.get("ma200")
-        if None not in (np_, op, nm, om):
-            if op <= om and np_ > nm:
-                ma_up.append(r["s"])
-            elif op >= om and np_ < nm:
-                ma_dn.append(r["s"])
-
-        # from52High is 0 at the high and negative below it; from52Low is the
-        # mirror. A threshold rather than equality, because the high itself
-        # moves with the price and an exact 0 is not guaranteed to survive
-        # rounding.
-        nh, oh = nt.get("from52High"), ot.get("from52High")
-        if nh is not None and oh is not None and nh >= -0.5 > oh:
-            hi52.append(r["s"])
-        nl, ol = nt.get("from52Low"), ot.get("from52Low")
-        if nl is not None and ol is not None and nl <= 0.5 < ol:
-            lo52.append(r["s"])
-
-    score.sort(key=lambda x: abs(x["b"] - x["a"]), reverse=True)
-
-    out = {
-        "since": prev.get("generated"),
-        "score": score[:top],
-        "maUp": sorted(ma_up)[:cap],
-        "maDown": sorted(ma_dn)[:cap],
-        "hi52": sorted(hi52)[:cap],
-        "lo52": sorted(lo52)[:cap],
-        "compared": sum(1 for r in rows if r["s"] in old),
-    }
-    log(f"    changes vs {out['since']}: {len(score)} score moves, "
-        f"{len(ma_up)}/{len(ma_dn)} MA200 crossings, "
-        f"{len(hi52)} new highs, {len(lo52)} new lows")
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0,
@@ -1343,7 +658,6 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(DATA, exist_ok=True)
-    sec = sec_session()
     web = web_session()
 
     members = build_universe(web)
@@ -1374,12 +688,17 @@ def main():
         f"{len(symbols) - len(core)} tracked and outside them, "
         f"{len(symbols)} total")
 
-    cik_map = sec_cik_map(sec)
-    sym_name = {s: cik_map[s][1] for s in symbols if s in cik_map}
-
-    # Sectors come from the wide listing, which already has one per row from a
-    # request we have made anyway. fetch_sectors read them from SEC instead,
-    # one request per index member - 500+ requests for a line of subtitle.
+    # Names and sectors both come from the wide listing, which carries one of
+    # each per row from a request already made.
+    #
+    # SEC is no longer called at all. It was down to one request - the ticker
+    # to CIK map, for company names - and it answered 403 to it, because SEC
+    # rejects any User-Agent without a contact address and the address had
+    # just been moved out of the source into an environment variable that was
+    # never set. A whole upstream, and a secret to go with it, for a name the
+    # Nasdaq listing already gives us.
+    sym_name = {s: wide[s]["name"] for s in symbols
+                if wide.get(s, {}).get("name")}
     sectors = {s: wide[s]["sector"] for s in symbols
                if wide.get(s, {}).get("sector")}
 
@@ -1435,8 +754,7 @@ def main():
 
         # The index membership labels ("i") are gone: they existed for the
         # screener's index chips, and nothing reads them now.
-        r = {"s": sym,
-             "n": sym_name.get(sym, "") or wide.get(sym, {}).get("name", "")}
+        r = {"s": sym, "n": sym_name.get(sym, "")}
         if sectors.get(sym):
             r["sec"] = sectors[sym]
         if earnings.get(sym):
