@@ -9,8 +9,22 @@
       "s": "TSLA",
       "d": "above",
       "p": 450
+    },
+    {
+      "s": "QQQ",
+      "d": "above",
+      "p": 709.4,
+      "lvl": "ma150"
+    },
+    {
+      "s": "NVDA",
+      "d": "above",
+      "p": 200.88,
+      "lvl": "ma50"
     }
   ],
-  "watch": [],
+  "watch": [
+    "META"
+  ],
   "positions": []
 }
