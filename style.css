@@ -78,7 +78,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .app {
   display: grid;
   grid-template-rows: 1fr;
-  height: 100vh; height: 100svh;
+  height: 100vh; height: 100dvh;
   max-width: 620px; margin: 0 auto;
   position: relative;
 }
@@ -811,6 +811,10 @@ a.btn { display: block; text-decoration: none; }
   .app {
     height: min(100dvh, 900px);
     box-shadow: var(--shadow);
+  }
+  .tabbar {
+    left: calc(50vw - 310px);
+    right: calc(50vw - 310px);
   }
 }
 
