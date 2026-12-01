@@ -1,11 +1,6 @@
 {
   "alerts": [
     {
-      "s": "AMD",
-      "d": "above",
-      "p": 440
-    },
-    {
       "s": "TSLA",
       "d": "above",
       "p": 450
