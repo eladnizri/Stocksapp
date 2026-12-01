@@ -82,28 +82,31 @@ jobs:
               return f"{n}/{len(rows)}"
 
           print("\nfield coverage")
-          for k in ('mcap', 'pe', 'ps', 'pb'):
+          for k in ('n', 'sec', 'er'):
               print(f"  {k:14} {cov(k)}")
-          for k in ('revTTM', 'epsTTM', 'grossMargin', 'netMargin', 'roe',
-                    'debtToEquity', 'currentRatio', 'revGrowth', 'epsGrowth',
-                    'fcf', 'shares'):
-              print(f"  f.{k:12} {cov(k, 'f')}")
-          for k in ('price', 'ma50', 'ma200', 'rsi', 'from52High', 'chg12m'):
+          for k in ('price', 'ma50', 'ma150', 'ma200', 'rsi', 'atr', 'atrPct',
+                    'hi52', 'lo52', 'from52High', 'chg1d', 'chg12m'):
               print(f"  t.{k:12} {cov(k, 't')}")
-          for k in ('total', 'value', 'growth', 'profit', 'health', 'momentum'):
-              print(f"  sc.{k:11} {cov(k, 'sc')}")
 
-          print("\ntop 5 by score")
-          ranked = sorted((r for r in rows if r.get('sc', {}).get('total')),
-                          key=lambda r: -r['sc']['total'])[:5]
-          for r in ranked:
-              f, t, sc = r.get('f', {}), r.get('t', {}), r['sc']
-              print(f"  {r['s']:6} score={sc['total']:3}  "
-                    f"price={t.get('price')}  pe={r.get('pe')}  "
-                    f"revG={f.get('revGrowth')}  roe={f.get('roe')}")
+          # Scores, fundamentals and analyst targets are no longer emitted.
+          # If any of them reappear, something has been wired back up by
+          # accident and the file is paying for data nothing reads.
+          stale = sorted({k for r in rows for k in r} -
+                         {'s', 'n', 'sec', 'er', 't'})
+          print(f"\nunexpected top-level keys: {stale or 'none'}")
 
           print("\nfull sample row")
           print(json.dumps(rows[0], indent=2)[:1400])
+
+          import os
+          kb = os.path.getsize('data/screener.json') / 1024
+          print(f"\nfile size: {kb:.0f} KB  ({kb / len(rows) * 1024:.0f} B/row)")
+          # This file is downloaded in full on every app open. It was 1.9 MB
+          # when it carried filings and scores; it has no business returning
+          # there without someone deciding that on purpose.
+          if kb > 600:
+              raise SystemExit(f"screener.json is {kb:.0f} KB - too large to "
+                               f"fetch on every open")
           PY
 
       - name: Commit snapshot
@@ -111,7 +114,7 @@ jobs:
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/screener.json data/universe.json
+          git add data/screener.json
           if git diff --staged --quiet; then
             echo "no changes"
             exit 0

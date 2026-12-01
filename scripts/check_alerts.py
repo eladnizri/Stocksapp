@@ -7,9 +7,10 @@ same alerts from data/alerts.json - committed to the repo, so the runner can
 see them - and runs on a schedule. That is the whole difference: an alert can
 now arrive when the app is closed.
 
-The ntfy topic is a shared secret. Anyone who knows it can read the
-notifications and publish their own, so it comes in through NTFY_TOPIC and is
-never written to the repo or to the log.
+One person uses this app, so there is one alert list and one ntfy topic. The
+topic is a shared secret - anyone who knows it can read the notifications and
+publish their own - so it comes in through NTFY_TOPIC and is never written to
+the repo or to the log.
 
 State lives in data/alert_state.json so an alert fires once rather than every
 fifteen minutes for as long as the condition holds. It re-arms only after the
@@ -30,21 +31,6 @@ DATA = os.path.join(ROOT, "data")
 ALERTS = os.path.join(DATA, "alerts.json")
 STATE = os.path.join(DATA, "alert_state.json")
 TICKERS = os.path.join(DATA, "tickers.json")
-
-# Everyone else the app has been shared with. Deliberately a separate file
-# from alerts.json: the phone writes alerts.json wholesale from its own
-# localStorage, so anything of anyone else's kept in there would be dropped
-# the next time the owner added an alert. Only this script writes this file.
-FRIENDS = os.path.join(DATA, "friends.json")
-
-# A friend's app publishes their list to their own ntfy topic and this reads
-# it back - so sharing the app needs no server, no account and no token in
-# anyone's hands. Measured against the real service (scripts/probe_ntfy_inbox.py):
-# ntfy allows the browser's publish (Access-Control-Allow-Origin: *), returns
-# the message to an unauthenticated reader, and rejects a body over ~8KB.
-FRIEND_MAX = 20          # people; a cap so a stray topic cannot grow the file
-FRIEND_ALERT_MAX = 40    # alerts each, well inside ntfy's message size limit
-FRIEND_CFG_VERSION = 1
 
 # build_tickers.py runs immediately before this in the same job and has
 # already priced every watched symbol. Reusing that instead of asking Nasdaq
@@ -180,8 +166,32 @@ def load_json(path, default):
         return default
 
 
+# An alert can be anchored to a level that moves instead of to a fixed price:
+# the 52-week extremes and the moving averages. It is stored as the level's
+# name and resolved here, from the nightly snapshot, on every run - so "tell
+# me when it breaks its 52-week high" keeps meaning that as the high moves.
+SCREENER = os.path.join(DATA, "screener.json")
+LEVEL_FIELDS = ("hi52", "lo52", "ma50", "ma150", "ma200")
+LEVEL_LABEL = {"hi52": "שיא 52 שבועות", "lo52": "שפל 52 שבועות",
+               "ma50": "ממוצע 50", "ma150": "ממוצע 150", "ma200": "ממוצע 200"}
+LEVELS = {}          # {symbol: {field: price}}; filled by main()
+
+
+def load_levels():
+    out = {}
+    for row in (load_json(SCREENER, {}).get("rows") or []):
+        t = row.get("t") or {}
+        vals = {k: float(t[k]) for k in LEVEL_FIELDS
+                if isinstance(t.get(k), (int, float))}
+        if vals:
+            out[str(row.get("s") or "").upper()] = vals
+    return out
+
+
 def alert_key(a):
-    return f"{a['s']}|{a['d']}|{a['p']}"
+    # A level alert's price moves nightly, so keying on it would make the
+    # alert forget it had already fired every time the level shifted.
+    return f"{a['s']}|{a['d']}|{a.get('lvl') or a['p']}"
 
 
 def watch_list(raw):
@@ -215,86 +225,30 @@ def positions(raw):
     return out
 
 
-def safe_id(raw):
-    """A user id that cannot break the state file's key format.
+def load_user(raw, topic):
+    """The one person this app belongs to, read from data/alerts.json.
 
-    State keys are pipe-separated, so an id carrying a pipe would silently
-    split into the wrong fields and let one person's key collide with
-    another's.
+    There used to be a list: this person, plus anyone the app had been shared
+    with, each with their own ntfy topic read back out of an ntfy inbox into
+    data/friends.json. One person uses this app, so that side is gone - and
+    with it a registry file, an ntfy round trip on every run, and a second
+    definition of whose alert a state key belongs to.
     """
-    return "".join(c for c in str(raw or "") if c.isalnum() or c in "-_")[:32]
-
-
-def load_users(raw, friends_raw, owner_topic):
-    """One entry per person: the owner, then anyone the app was shared with.
-
-    The owner is not a special case of a friend - their alerts come from
-    alerts.json, which their phone owns, and their topic is the secret that
-    never touches the repo. Friends come from friends.json, which only this
-    script writes, and each carries their own topic.
-    """
-    users = [{
-        "id": "",
-        "owner": True,
-        "name": "",
-        "topic": owner_topic,
+    return {
+        "topic": topic,
         "alerts": normalise(raw),
         "watch": watch_list(raw),
         "positions": positions(raw),
-    }]
-
-    reg = (friends_raw.get("users") or {}) if isinstance(friends_raw, dict) else {}
-    if not isinstance(reg, dict):
-        return users
-    for uid in sorted(reg)[:FRIEND_MAX]:
-        u = reg[uid]
-        if not isinstance(u, dict):
-            continue
-        uid = safe_id(uid)
-        topic = str(u.get("topic") or "").strip()
-        # No topic means nowhere to deliver, which would make every check for
-        # this person a silent no-op. Drop them rather than pretend.
-        if not uid or not topic:
-            continue
-        users.append({
-            "id": uid,
-            "owner": False,
-            "name": str(u.get("name") or "").strip()[:40],
-            "topic": topic,
-            "alerts": normalise(u)[:FRIEND_ALERT_MAX],
-            "watch": watch_list(u)[:FRIEND_ALERT_MAX],
-            "positions": positions(u)[:FRIEND_ALERT_MAX],
-        })
-    return users
+    }
 
 
-def user_key(user, base):
-    """Namespace a state key to the person it belongs to.
+def state_key(alert):
+    """What is already armed.
 
-    The owner's keys are deliberately left exactly as they were before this
-    file knew about anyone else. Prefixing them would make every currently
-    armed alert look new, and the first run after deploying would re-send all
-    of them at once.
+    Keys were never namespaced for this person even when the sharing side
+    existed, so removing it changes no key and nothing already armed re-fires.
     """
-    return base if user.get("owner") else f"u:{user['id']}|{base}"
-
-
-def state_key(user, alert):
-    return user_key(user, alert_key(alert))
-
-
-def bare_key(key):
-    """A state key without its user namespace, for classifying its kind."""
-    if key.startswith("u:") and "|" in key:
-        return key.split("|", 1)[1]
-    return key
-
-
-def key_user(key):
-    """Which user a state key belongs to; '' for the owner."""
-    if key.startswith("u:") and "|" in key:
-        return key[2:].split("|", 1)[0]
-    return ""
+    return alert_key(alert)
 
 
 def prebuilt_quotes():
@@ -330,11 +284,26 @@ def normalise(raw):
             continue
         sym = str(a.get("s") or "").strip().upper()
         d = a.get("d")
+        if not sym or d not in ("above", "below"):
+            continue
+
+        lvl = a.get("lvl")
+        if lvl in LEVEL_FIELDS:
+            # Resolved once, here, so fired() and rearmed() below never need
+            # to know a level alert from a fixed-price one.
+            p = LEVELS.get(sym, {}).get(lvl)
+            if p is None or p <= 0:
+                log(f"    skipping {sym} {d} {lvl}: no such level in the "
+                    f"snapshot")
+                continue
+            out.append({"s": sym, "d": d, "p": p, "lvl": lvl})
+            continue
+
         try:
             p = float(a.get("p"))
         except (TypeError, ValueError):
             continue
-        if not sym or d not in ("above", "below") or p <= 0:
+        if p <= 0:
             continue
         out.append({"s": sym, "d": d, "p": p})
     return out
@@ -369,25 +338,23 @@ def israel_now():
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=3)))
 
 
-def report_key(user=None, when=None):
-    base = f"report|{(when or israel_now()).date().isoformat()}"
-    return user_key(user, base) if user else base
+def report_key(when=None):
+    return f"report|{(when or israel_now()).date().isoformat()}"
 
 
-def report_due(state, user, dry_run):
-    """True inside the 17:00 hour, once a day, per person.
+def report_due(state, dry_run):
+    """True inside the 17:00 hour, once a day.
 
     The checker runs every fifteen minutes, so this fires on whichever run
     lands first in that hour and then stays quiet - the state key is the day,
-    not the run. Keyed per user as well, so one person's report going out
-    does not count as everyone's.
+    not the run.
     """
     now = israel_now()
     if now.hour != REPORT_HOUR:
         return False
     if dry_run:
         return True
-    return report_key(user, now) not in state
+    return report_key(now) not in state
 
 
 EARNINGS_WINDOW = 2   # days out; 0/1/2 all count as "coming up"
@@ -518,91 +485,6 @@ def notify(topic, title, message, tags, dry_run):
         return False
 
 
-def read_published_config(sess, cfg_topic):
-    """The newest alert list a friend's app published to their config topic.
-
-    Returns None when there is nothing to read - which is the normal state,
-    not a failure: ntfy.sh keeps messages for about twelve hours, so a friend
-    who has not opened the app today publishes nothing and the copy already
-    stored keeps working. That is the whole reason the config is persisted
-    here instead of being read live on every check.
-    """
-    url = f"{ntfy_host()}/{cfg_topic}/json?poll=1&since=all"
-    try:
-        r = sess.get(url, timeout=20)
-    except Exception as e:
-        log(f"    could not reach ntfy for a config topic: {type(e).__name__}")
-        return None
-    if r.status_code != 200:
-        log(f"    config topic returned HTTP {r.status_code}")
-        return None
-
-    newest = None
-    for line in r.text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except Exception:
-            continue
-        if msg.get("event") != "message":
-            continue
-        try:
-            cfg = json.loads(msg.get("message") or "")
-        except Exception:
-            continue
-        if not isinstance(cfg, dict) or cfg.get("v") != FRIEND_CFG_VERSION:
-            continue
-        # Messages come back oldest first, so the last valid one wins.
-        newest = cfg
-    return newest
-
-
-def refresh_friends(sess, friends_raw):
-    """Pull each friend's latest published list into the stored registry.
-
-    Anyone who knows a config topic can publish to it, so nothing that
-    arrives here is trusted as-is: it is put through the same normalise /
-    watch_list / positions filters the owner's own file goes through, and
-    capped, before it can become something this script acts on.
-    """
-    reg = (friends_raw.get("users") or {}) if isinstance(friends_raw, dict) else {}
-    if not isinstance(reg, dict) or not reg:
-        return friends_raw, False
-
-    changed = False
-    for uid in sorted(reg)[:FRIEND_MAX]:
-        u = reg[uid]
-        if not isinstance(u, dict):
-            continue
-        cfg_topic = str(u.get("cfg") or "").strip()
-        if not cfg_topic:
-            continue
-        cfg = read_published_config(sess, cfg_topic)
-        if not cfg:
-            continue
-
-        fresh = {
-            "alerts": [dict(a) for a in normalise(cfg)][:FRIEND_ALERT_MAX],
-            "watch": watch_list(cfg)[:FRIEND_ALERT_MAX],
-            "positions": positions(cfg)[:FRIEND_ALERT_MAX],
-        }
-        name = str(cfg.get("name") or "").strip()[:40]
-        if name:
-            fresh["name"] = name
-
-        if all(u.get(k) == v for k, v in fresh.items()):
-            continue
-        u.update(fresh)
-        u["at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-        changed = True
-        who = u.get("name") or uid
-        log(f"    {who}: picked up {len(fresh['alerts'])} alert(s), "
-            f"{len(fresh['watch'])} watched")
-    return friends_raw, changed
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true",
@@ -647,25 +529,21 @@ def main():
 
     sess = session()
 
-    # Anyone the app was shared with publishes their list to their own ntfy
-    # topic; this reads it in before deciding what to check. Done first so a
-    # list changed on someone's phone five minutes ago is acted on now.
-    friends_raw = load_json(FRIENDS, {})
-    if not isinstance(friends_raw, dict):
-        friends_raw = {}
-    friends_raw, friends_changed = refresh_friends(sess, friends_raw)
+    # Before load_user, which resolves every level alert against this.
+    global LEVELS
+    LEVELS = load_levels()
+    log(f"    levels for {len(LEVELS)} symbols")
 
     raw = load_json(ALERTS, {})
-    users = load_users(raw, friends_raw, topic)
+    # A one-element list, so the loop below reads the same as it always has.
+    users = [load_user(raw, topic)]
+    u = users[0]
+    log(f"{len(u['alerts'])} alert(s), {len(u['watch'])} watched, "
+        f"{len(u['positions'])} position(s)")
 
-    for u in users:
-        who = "you" if u["owner"] else (u["name"] or u["id"])
-        log(f"{who}: {len(u['alerts'])} alert(s), {len(u['watch'])} watched, "
-            f"{len(u['positions'])} position(s)")
-
-    if not any(u["alerts"] or u["watch"] or u["positions"] for u in users):
+    if not (u["alerts"] or u["watch"] or u["positions"]):
         log("Nothing defined - no alerts, no watchlist, no positions.")
-        return save_friends(friends_raw, friends_changed, args.dry_run)
+        return 0
 
     state = load_json(STATE, {})
     if not isinstance(state, dict):
@@ -677,8 +555,6 @@ def main():
     if prebuilt:
         log(f"    reusing {len(prebuilt)} quote(s) from tickers.json")
 
-    # One price map for everyone. Fetching per person would multiply the
-    # requests by the number of people sharing the app for no new information.
     need = {"SPY", "QQQ"}                      # the report always names these
     for u in users:
         need |= {a["s"] for a in u["alerts"]}
@@ -721,7 +597,7 @@ def main():
 
         # --- price alerts -------------------------------------------------
         for a in user["alerts"]:
-            key = state_key(user, a)
+            key = state_key(a)
             price = prices.get(a["s"])
             if price is None:
                 continue
@@ -742,10 +618,14 @@ def main():
             note = ""
             if sources.get(a["s"]) == "close":
                 note = "\n(מחיר סגירה אחרון — לא ציטוט חי)"
+            # A level alert names the level; the bare number would not say
+            # which of a dozen 52-week highs it was.
+            what = LEVEL_LABEL.get(a.get("lvl"), "")
             ok = notify(
                 user["topic"],
-                f"{a['s']} {a['p']:g}$",
-                f"{a['s']} {word} ${a['p']:g}\nכעת ${price:,.2f}{note}",
+                f"{a['s']} {what}" if what else f"{a['s']} {a['p']:g}$",
+                f"{a['s']} {word} {what + ' — ' if what else ''}"
+                f"${a['p']:g}\nכעת ${price:,.2f}{note}",
                 [tag],
                 args.dry_run,
             )
@@ -769,7 +649,7 @@ def main():
                 continue
             # Keyed by the day, so one move is one notification however many
             # times the checker runs while the stock stays up there.
-            key = user_key(user, f"move|{sym}|{today}")
+            key = f"move|{sym}|{today}"
             if key in state:
                 continue
             up = pct >= 0
@@ -798,7 +678,7 @@ def main():
             # Keyed by the report date itself, not by how many days out it is,
             # so this fires exactly once per report - whichever run first sees
             # it inside the window - rather than once a day as it counts down.
-            key = user_key(user, f"earnings|{sym}|{er['d']}")
+            key = f"earnings|{sym}|{er['d']}"
             if key in state:
                 continue
             when_word = earnings_when(er["d"])
@@ -823,45 +703,38 @@ def main():
                 failed += 1
 
         # --- the daily report ----------------------------------------------
-        if report_due(state, user, args.dry_run):
+        if report_due(state, args.dry_run):
             title, body = report_text(user["positions"], prices, pcts)
             if notify(user["topic"], title, body, ["bar_chart"], args.dry_run):
                 sent += 1
-                state[report_key(user)] = {"sent": now}
+                state[report_key()] = {"sent": now}
                 changed = True
                 log("    daily report sent")
             else:
                 failed += 1
 
     # --- pruning ------------------------------------------------------------
-    # Everything below is per person. Doing it globally would let one person's
-    # deletion clear another person's armed alert, which is the same class of
-    # bug as sharing a state key.
-    known = {u["id"] for u in users}
-    live = {u["id"]: {alert_key(a) for a in u["alerts"]} for u in users}
+    # One person, so one set of keys. This used to be grouped by user, because
+    # pruning across people would have let one person's deletion disarm
+    # another's alert.
+    DATED = ("move|", "report|", "earnings|")
+    live = {alert_key(a) for a in u["alerts"]}
 
     for key in list(state):
-        uid = key_user(key)
-        bare = bare_key(key)
-        dated = bare.startswith(("move|", "report|", "earnings|"))
-        # A person who is no longer registered leaves nothing behind.
-        if uid not in known:
-            del state[key]
-            changed = True
-            continue
-        # An alert deleted from someone's list should not leave its state.
+        # An alert deleted from the list should not leave its state behind.
         # Only alert keys are pruned this way: the move, report and earnings
         # keys are dated, not tied to any alert, and wiping them would re-send
         # today's notifications on the next run.
-        if not dated and "|" in bare and bare not in live.get(uid, set()):
+        if key.startswith(DATED):
+            continue
+        if "|" in key and key not in live:
             del state[key]
             changed = True
 
     # Dated keys are pruned by age instead, so the file cannot grow forever.
     cutoff = (dt.date.today() - dt.timedelta(days=7)).isoformat()
     for key in [k for k in state
-                if bare_key(k).startswith(("move|", "report|", "earnings|"))
-                and bare_key(k).rsplit("|", 1)[-1] < cutoff]:
+                if k.startswith(DATED) and k.rsplit("|", 1)[-1] < cutoff]:
         del state[key]
         changed = True
 
@@ -874,32 +747,11 @@ def main():
 
     log(f"Done. {sent} notification(s) sent, {len(state)} alert(s) armed.")
 
-    rc = save_friends(friends_raw, friends_changed, args.dry_run,
-                      also_changed=changed)
     if failed:
         # A green run that quietly delivered nothing is the worst outcome
         # here: the alert looks handled and never arrives. Fail loudly.
         log(f"ERROR: {failed} notification(s) could not be delivered.")
         return 1
-    return rc
-
-
-def save_friends(friends_raw, friends_changed, dry_run, also_changed=False):
-    """Persist the friends registry and tell the workflow whether to commit."""
-    if friends_changed and not dry_run:
-        os.makedirs(DATA, exist_ok=True)
-        with open(FRIENDS, "w") as fh:
-            json.dump(friends_raw, fh, indent=1, sort_keys=True,
-                      ensure_ascii=False)
-            fh.write("\n")
-        log("    friends updated")
-
-    # Signals to the workflow whether there is anything to commit.
-    gh_out = os.environ.get("GITHUB_OUTPUT")
-    if gh_out:
-        with open(gh_out, "a") as fh:
-            fh.write(
-                f"changed={'true' if (friends_changed or also_changed) else 'false'}\n")
     return 0
 
 

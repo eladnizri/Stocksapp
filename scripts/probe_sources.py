@@ -14,12 +14,17 @@ Run:  python scripts/probe_sources.py
 """
 import csv
 import io
+import os
 import sys
 import time
 
 import requests
 
-SEC_UA = "Stocksapp-Screener/1.0 (eladn2006@gmail.com)"
+# From the environment, not committed: this repo is public. See the same note
+# in build_snapshot.py.
+SEC_CONTACT = os.environ.get("SEC_CONTACT", "").strip()
+SEC_UA = ("Stocksapp-Screener/1.0" +
+          (f" ({SEC_CONTACT})" if SEC_CONTACT else ""))
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
               "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 "
               "Safari/537.36")

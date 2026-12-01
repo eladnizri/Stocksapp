@@ -3,6 +3,11 @@ name: Stamp asset versions
 # index.html references app.js and style.css by bare filename, so a browser
 # keeps serving the copies it already has and a deploy can look like it never
 # happened. Stamp each with a content hash on the way in.
+#
+# This also rewrites VERSION in sw.js, which is what tells an installed PWA
+# there is an update at all - the browser compares that file byte for byte.
+# Leaving it to be bumped by hand means the one step that makes an update
+# reach anybody is the one step nobody remembers.
 on:
   push:
     branches: [main]
@@ -10,6 +15,7 @@ on:
       - 'app.js'
       - 'style.css'
       - 'index.html'
+      - 'sw.js'
       - 'scripts/stamp_assets.py'
 
 permissions:
@@ -38,7 +44,7 @@ jobs:
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add index.html version.json
+          git add index.html version.json sw.js
           if git diff --staged --quiet; then
             echo "already current"
             exit 0
