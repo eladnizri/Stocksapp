@@ -23,6 +23,20 @@
       "p": 305
     },
     {
+      "s": "GOOGL",
+      "d": "below",
+      "p": 280,
+      "tid": 1796156505696,
+      "kind": "stop"
+    },
+    {
+      "s": "GOOGL",
+      "d": "above",
+      "p": 315,
+      "tid": 1796156505696,
+      "kind": "target"
+    },
+    {
       "s": "META",
       "d": "below",
       "p": 625,
@@ -41,6 +55,13 @@
     "META"
   ],
   "positions": [
+    {
+      "s": "GOOGL",
+      "entry": 299.24,
+      "qty": 0.3341,
+      "stop": 280,
+      "target": 315
+    },
     {
       "s": "META",
       "entry": 650.85,
