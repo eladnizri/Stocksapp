@@ -78,7 +78,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .app {
   display: grid;
   grid-template-rows: 1fr auto;
-  height: 100vh; height: 100dvh;
+  height: 100vh; height: 100svh;
   max-width: 620px; margin: 0 auto;
   position: relative;
 }

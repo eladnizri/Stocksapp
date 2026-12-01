@@ -10,7 +10,7 @@
  * deploy that changed nothing.
  */
 <<<<<<< HEAD
-const VERSION = "1b90be12e7";
+const VERSION = "2691ad0c53";
 =======
 const VERSION = "1cf3afa692";
 >>>>>>> 9a8581d09784163dcd51d73436d3e43a038868ad
