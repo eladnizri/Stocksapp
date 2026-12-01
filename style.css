@@ -569,8 +569,8 @@ a.btn { display: block; text-decoration: none; }
 
 /* --------------------------------------------------------------- tabbar */
 .tabbar {
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  --tab-n: 4;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  --tab-n: 3;
   /* Neutral white at low opacity rather than a mint tint: the page ends on a
      warm peach here, and a near-opaque cool tint read as a white slab bolted
      to the bottom. The blur is what makes the labels legible, so the colour
