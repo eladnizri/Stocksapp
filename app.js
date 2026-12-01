@@ -2295,24 +2295,14 @@ function openSettings() {
       (SNAP_ERR
         ? '<div class="msg err" style="margin-top:10px">לא הצלחנו לטעון את ' +
           'הרמות: ' + esc(SNAP_ERR) + '</div>'
-        : '<div class="score-note" style="margin-top:10px">הרמות (ממוצעים ' +
-          'נעים, שיא ושפל 52 שבועות, ATR ותאריכי דוחות) נבנות כל לילה ' +
-          'בשרת. המחירים החיים נמשכים מהמכשיר.' +
-          (SNAP_CACHED ? ' מוצג מהמטמון המקומי.' : '') + '</div>') +
+        : (SNAP_CACHED ? '<div class="msg" style="margin-top:8px">מוצג מהמטמון המקומי.</div>' : '')) +
     '</div>' +
     renderQuoteApi() +
     renderAlertsSync() +
     '<div class="card">' +
       '<div class="card-h"><span>פעולות</span></div>' +
-      '<button class="btn" onclick="openGuide(0)">מדריך</button>' +
-      '<div class="score-note" style="margin:8px 0 14px">איך מחברים מחירים ' +
-        'חיים והתראות, ומה יש בכל לשונית.</div>' +
       '<button class="btn ghost" onclick="refreshSnapshot()">רענן את הרמות</button>' +
-      '<div class="score-note" style="margin:8px 0 14px">מוריד מחדש את ' +
-        'הרמות העדכניות מהשרת.</div>' +
-      '<button class="btn ghost" onclick="clearCache()">נקה מטמון וטען מחדש</button>' +
-      '<div class="score-note" style="margin-top:8px">אם האפליקציה נראית ' +
-        'ישנה אחרי עדכון — זה מה שפותר.</div>' +
+      '<button class="btn ghost" style="margin-top:8px" onclick="clearCache()">נקה מטמון וטען מחדש</button>' +
     '</div>';
   openSheet();
   $('.modal-sheet').scrollTop = 0;
@@ -2772,12 +2762,7 @@ function openGuide(n) {
    Anything stored at all - a watchlist, a token, a key - means the app has
    been used here before, and it stays out of the way. */
 function maybeFirstRun() {
-  if (store.get(LS.guide, false)) return;
-  var used = store.get(LS.alerts, []).length || watchlist().length ||
-             store.get(LS.trades, []).length || (store.get(LS.api, '') || '') ||
-             ghToken();
-  if (used) { store.set(LS.guide, true); return; }
-  setTimeout(function () { openGuide(0); }, 700);
+  store.set(LS.guide, true);
 }
 
 /* Adding three alerts in a row should be one commit, not three. */
@@ -2847,12 +2832,7 @@ function renderQuoteApi() {
       (cur ? '<button class="btn ghost" style="max-width:96px" ' +
         'onclick="clearQuoteApi()">נתק</button>' : '') +
     '</div>' +
-    '<div class="score-note" id="apiNote" style="margin-top:9px">' +
-      (cur ? 'המחירים נמשכים חיים דרך המקור הזה.'
-           : 'הדרך הקצרה: הרשמה ב־finnhub.io, להעתיק את המפתח ולהדביק כאן. ' +
-             'בלי זה המחירים מגיעים מהסריקה בשרת, שמתעדכנת רק כשהתזמון של ' +
-             'GitHub רץ.') +
-    '</div>' +
+    '<div class="msg" id="apiNote" style="margin-top:9px"></div>' +
     '</div>';
 }
 
@@ -2925,23 +2905,15 @@ function renderAlertsSync() {
 
   if (connected) {
     return '<div class="card">' + head +
-      '<div class="score-note" style="margin-bottom:11px">מחובר ל־GitHub. ' +
-        n + ' התראות נכתבות אוטומטית ל־<b>data/alerts.json</b> בכל שינוי, ' +
-        'ונבדקות כל 15 דקות בשעות המסחר — גם כשהאפליקציה סגורה.</div>' +
       '<div class="frow">' +
         '<button class="btn" onclick="busy(this,2500)||syncAlerts()">סנכרן עכשיו</button>' +
         '<button class="btn ghost" style="max-width:110px" ' +
           'onclick="clearGhToken()">נתק</button>' +
       '</div>' +
-      '<div class="score-note" style="margin-top:9px">הטוקן שמור במכשיר הזה ' +
-        'בלבד. ניתוק מוחק אותו מכאן — לביטול מלא בטל אותו גם ב־GitHub.</div>' +
       '</div>';
   }
 
   return '<div class="card">' + head +
-    '<div class="score-note" style="margin-bottom:10px">כרגע ההתראות נשמרות ' +
-      'במכשיר בלבד, ולכן נבדקות רק כשהאפליקציה פתוחה. חבר טוקן פעם אחת ' +
-      'והרשימה תיכתב ל־GitHub לבד בכל שינוי.</div>' +
     '<div class="frow" style="margin-bottom:4px">' +
       '<input id="ghTok" type="password" autocomplete="off" ' +
         'autocapitalize="off" autocorrect="off" spellcheck="false" ' +
@@ -2952,21 +2924,7 @@ function renderAlertsSync() {
       '<a class="btn ghost" href="' + GH_TOKEN_URL + '" target="_blank" ' +
         'rel="noopener" style="text-align:center">צור טוקן</a>' +
     '</div>' +
-    '<div class="score-note" id="ghNote" style="margin-top:8px"></div>' +
-    '<div class="fhelp open" style="margin-top:11px">' +
-      '<b class="rng">איך מייצרים</b>' +
-      'ב־GitHub: Fine-grained token ← Repository access ← <b>Only select ' +
-      'repositories</b> ← Stocksapp ← Permissions ← Repository permissions ← ' +
-      '<b>Contents: Read and write</b>. הטוקן נשמר במכשיר הזה בלבד ואפשר ' +
-      'לבטל אותו ב־GitHub בכל רגע.</div>' +
-    '<div class="score-note" style="margin:13px 0 8px">או ידנית, בלי טוקן:</div>' +
-    '<pre class="sync-box" id="syncBox">' + esc(alertsSyncJson()) + '</pre>' +
-    '<div class="frow" style="margin-top:11px">' +
-      '<button class="btn ghost" onclick="copyAlertsJson()">העתק</button>' +
-      '<a class="btn ghost" href="' + REPO_EDIT_URL + '" target="_blank" ' +
-        'rel="noopener" style="text-align:center">פתח ב־GitHub</a>' +
-    '</div>' +
-    '<div class="score-note" id="syncNote" style="margin-top:8px"></div>' +
+    '<div class="msg" id="ghNote" style="margin-top:8px"></div>' +
     '</div>';
 }
 

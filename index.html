@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=22cdf5240b">
+<link rel="stylesheet" href="style.css?v=eca33b742f">
 </head>
 <body>
 
@@ -27,11 +27,6 @@
           <h1 id="greet">בית</h1>
         </div>
         <div class="head-btns">
-          <!-- Someone who was handed this link and skipped the walkthrough
-               should not have to go looking in settings to find it again. -->
-          <button class="icon-btn" onclick="openGuide(0)" aria-label="מדריך">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.8 9.3a2.3 2.3 0 1 1 3.1 2.2c-.7.3-1 .8-1 1.5v.3"/><path d="M12 16.9h.01"/></svg>
-          </button>
           <button class="icon-btn" onclick="openSettings()" aria-label="הגדרות">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.6.66 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
@@ -104,12 +99,6 @@
           <div class="fld-err" id="a-note"></div>
           <button class="btn" onclick="addAlert(this)">הוסף התראה</button>
         </div>
-        <!-- Which setting actually turns this on differs by who is holding
-             the app - the owner has a token, everyone else has a topic - so
-             this points at the walkthrough, which figures that out itself. -->
-        <div class="disc">ההתראות נבדקות בכל פתיחה של האפליקציה. כדי שיגיעו
-          גם כשהיא סגורה — <a href="#" onclick="openGuide(2);return false">ראה
-          במדריך</a>.</div>
       </div>
 
       <div class="card">
@@ -122,9 +111,6 @@
         <div class="fold" id="fold-earn">
           <div id="earnSoon"><div class="msg">טוען…</div></div>
         </div>
-        <!-- A report under an open swing is the classic way a stop gets
-             gapped through, so this only lists symbols you actually track. -->
-        <div class="disc">רק סימבולים שבמעקב, בהתראות או בסוונג פתוח.</div>
       </div>
 
     </section>
@@ -193,8 +179,6 @@
           <label class="fld" for="r-pct"><span>סיכון לעסקה %</span><input id="r-pct" inputmode="decimal" placeholder="1"
                  oninput="saveRisk()"></label>
         </div>
-        <div class="score-note">כמה אתה מוכן להפסיד בעסקה בודדת. מקובל
-          0.5%–2% מהתיק.</div>
       </div>
 
       <div class="card">
@@ -246,6 +230,6 @@
   </div>
 </div>
 
-<script src="app.js?v=41a2e67110"></script>
+<script src="app.js?v=99144eb568"></script>
 </body>
 </html>
