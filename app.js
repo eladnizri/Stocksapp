@@ -934,39 +934,133 @@ function quickAlert(sym, price) {
 }
 
 /* ---------------------------------------------------------------- alerts */
-function saveAlert(sym, price, dir) {
+function saveAlert(sym, price, dir, lvl) {
   var list = store.get(LS.alerts, []);
-  list.push({ s: sym, p: price, d: dir, t: Date.now() });
+  var a = { s: sym, p: price, d: dir, t: Date.now() };
+  if (lvl) a.lvl = lvl;
+  list.push(a);
   store.set(LS.alerts, list);
   renderAlerts();
   checkAlerts(true);
   queueSync();
 }
 
+/* An alert is identified by what it is - symbol, direction, level - rather
+   than by where it sits in the array. Deleting by index was wrong: pullAlerts
+   can replace the whole list from GitHub between a render and a tap, and the
+   index then points at somebody else's alert. Exact duplicates are rejected
+   below, so the triple is unique. */
+/* Levels an alert can follow instead of a fixed price. Same names and same
+   fields as scripts/check_alerts.py, which resolves them against the nightly
+   snapshot on every run - the phone only stores which level was chosen. */
+var ALERT_LEVELS = {
+  hi52: 'שיא 52 שבועות', lo52: 'שפל 52 שבועות',
+  ma50: 'ממוצע 50', ma150: 'ממוצע 150', ma200: 'ממוצע 200'
+};
+
+/* The level's price right now, for display and for the client-side check.
+   null when this symbol has no levels in the snapshot. */
+function levelPrice(sym, lvl) {
+  var row = SNAP_BY_SYM[sym];
+  var v = row && row.t ? row.t[lvl] : null;
+  return (typeof v === 'number') ? v : null;
+}
+
+/* What an alert actually fires at. A level alert's own p is only the last
+   value the phone saw; the snapshot is the source. */
+function alertPrice(a) {
+  if (!a.lvl) return a.p;
+  var v = levelPrice(a.s, a.lvl);
+  return v == null ? a.p : v;
+}
+
+/* Keyed on the level rather than the price, so an alert does not look like a
+   different alert every night when its level moves. */
+function alertKey(a) { return a.s + '|' + a.d + '|' + (a.lvl || a.p); }
+
+/* A level needs no price typed in, and a typed price is meaningless once one
+   is chosen. */
+function onAlertLevel() {
+  var lvl = $('#a-lvl').value;
+  var px = $('#a-price');
+  px.disabled = !!lvl;
+  px.placeholder = lvl ? ALERT_LEVELS[lvl] : 'מחיר';
+  if (lvl) px.value = '';
+}
+
 function addAlert() {
   var sym = ($('#a-sym').value || '').trim().toUpperCase();
-  var price = parseFloat($('#a-price').value);
   var dir = $('#a-dir').value;
+  var lvl = $('#a-lvl').value;
   var note = $('#alertCount');
-  if (!sym || !price || isNaN(price)) {
-    note.textContent = 'צריך סימבול ומחיר';
+  if (!sym) { note.textContent = 'צריך סימבול'; return; }
+
+  var price;
+  if (lvl) {
+    price = levelPrice(sym, lvl);
+    if (price == null) {
+      note.textContent = 'אין ' + ALERT_LEVELS[lvl] + ' ל־' + sym +
+        ' — הוסף אותה למעקב והרמות יגיעו בסריקה הבאה';
+      return;
+    }
+    // Only one alert per level per direction: two would be the same alert.
+    var same = store.get(LS.alerts, []).some(function (a) {
+      return a.s === sym && a.d === dir && a.lvl === lvl;
+    });
+    if (same) { note.textContent = 'ההתראה הזו כבר קיימת'; return; }
+    saveAlert(sym, price, dir, lvl);
+    $('#a-sym').value = '';
+    $('#a-lvl').value = '';
+    onAlertLevel();
     return;
   }
-  // The same level twice would just fire twice.
-  var dup = store.get(LS.alerts, []).some(function (a) {
-    return a.s === sym && a.d === dir && Math.abs(a.p - price) < 1e-9;
+
+  price = parseFloat($('#a-price').value);
+  if (!price || isNaN(price) || price <= 0) {
+    note.textContent = 'צריך מחיר';
+    return;
+  }
+
+  /* Within half a percent is the same level twice, not two levels. The exact
+     match this used to test for let "FANG above 215" and "FANG above 215.5"
+     both through, and they fire within seconds of each other. */
+  var near = null;
+  store.get(LS.alerts, []).forEach(function (a) {
+    if (a.lvl) return;                 // a moving level is not a fixed level
+    if (a.s === sym && a.d === dir && Math.abs(a.p - price) <= price * 0.005) {
+      near = a;
+    }
   });
-  if (dup) { note.textContent = 'ההתראה הזו כבר קיימת'; return; }
+  if (near) {
+    note.textContent = 'כבר יש התראה על ' + money(near.p) + ' — קרוב מדי';
+    return;
+  }
+
+  /* A level the price would have to triple or third to reach is almost always
+     a typo - an extra digit - and it would sit in the list forever without
+     ever firing. Confirmable rather than blocked, because a long-term target
+     is a legitimate thing to want. */
+  var now = ALERT_PRICES[sym];
+  if (now == null) {
+    var snap = SNAP_BY_SYM[sym];
+    if (snap && snap.t) now = snap.t.price;
+  }
+  var far = now != null &&
+    ((dir === 'above' && price > now * 3) || (dir === 'below' && price < now / 3));
+  if (far && !confirm(sym + ' נסחרת סביב ' + money(now) + '. להגדיר התראה על ' +
+                      money(price) + '?')) {
+    return;
+  }
 
   saveAlert(sym, price, dir);
   $('#a-sym').value = '';
   $('#a-price').value = '';
 }
 
-function removeAlert(i) {
-  var list = store.get(LS.alerts, []);
-  list.splice(i, 1);
-  store.set(LS.alerts, list);
+function removeAlert(key) {
+  store.set(LS.alerts, store.get(LS.alerts, []).filter(function (a) {
+    return alertKey(a) !== key;
+  }));
   renderAlerts();
   queueSync();
 }
@@ -998,10 +1092,11 @@ function renderAlerts() {
     applyFold('alerts', false);
     return;
   }
-  box.innerHTML = list.map(function (a, i) {
+  box.innerHTML = list.map(function (a) {
     var now = ALERT_PRICES[a.s];
-    var hit = now != null &&
-      ((a.d === 'above' && now >= a.p) || (a.d === 'below' && now <= a.p));
+    var at = alertPrice(a);
+    var hit = now != null && at != null &&
+      ((a.d === 'above' && now >= at) || (a.d === 'below' && now <= at));
     /* An alert belonging to a trade is that trade's stop or target. Deleting
        it here used to remove the protection silently and nothing put it back,
        so it is shown as owned and is removed by closing the trade instead. */
@@ -1015,14 +1110,18 @@ function renderAlerts() {
           (hit ? '<span class="badge">הופעלה</span>' : '') +
           '<span class="pr">' + (now == null ? '…' : money(now)) + '</span>' +
         '</div>' +
-        '<div class="cond">' + (a.d === 'above' ? 'מעל' : 'מתחת ל־') + ' ' +
-          money(a.p) + '</div>' +
+        '<div class="cond">' +
+          (a.lvl
+            ? (a.d === 'above' ? 'מעל ' : 'מתחת ל־') +
+              esc(ALERT_LEVELS[a.lvl]) + ' · ' + money(at)
+            : (a.d === 'above' ? 'מעל ' : 'מתחת ל־') + money(at)) +
+        '</div>' +
       '</div>' +
       (owned
         ? '<button class="x" onclick="goTab(\'trades\')" ' +
           'aria-label="לסוונגים">›</button>'
-        : '<button class="x" onclick="removeAlert(' + i +
-          ')" aria-label="מחק">✕</button>') +
+        : '<button class="x" onclick="removeAlert(\'' + esc(alertKey(a)) +
+          '\')" aria-label="מחק">✕</button>') +
       '</div>';
   }).join('');
   $('#alertCount').textContent = list.length + ' פעילות';
@@ -1072,33 +1171,25 @@ function freshenWatched(force) {
   });
   renderAlerts(); paintTrades();
 
-  if (hasQuoteSource()) {
-    quoteMany(stale).then(function (all) {
-      var got = false;
-      stale.forEach(function (sym) {
-        var q = toQuote(all[sym]);
-        if (!q) return;
-        ALERT_PRICES[sym] = q.price;
-        PRICE_AT[sym] = Date.now();
-        got = true;
-      });
-      if (got) { renderAlerts(); paintTrades(); renderWatchlist(); }
-    });
-    return;
-  }
+  /* With nothing configured there is no second attempt. loadTickerFile has
+     already painted these from data/tickers.json, which the runner refreshes
+     every fifteen minutes with the same symbols - so the proxy chain that
+     used to run here was re-fetching data the app already had, one symbol at
+     a time, racing four proxies each. Measured on a 22-symbol list that was
+     88 requests per refresh, through the proxies this project's own probes
+     found unreliable. Configure Finnhub for live prices; the guide says so. */
+  if (!hasQuoteSource()) return;
 
-  // No worker yet: the old one-at-a-time path through the public proxies.
-  stale.forEach(function (sym) {
-    yahooQuote(sym).then(function (q) {
-      if (q && q.price != null) {
-        ALERT_PRICES[sym] = q.price;
-        PRICE_AT[sym] = Date.now();
-        renderAlerts();
-        // The same price drives the trade cards and the watchlist rows.
-        paintTrades();
-        renderWatchlist();
-      }
-    }).catch(function () {});
+  quoteMany(stale).then(function (all) {
+    var got = false;
+    stale.forEach(function (sym) {
+      var q = toQuote(all[sym]);
+      if (!q) return;
+      ALERT_PRICES[sym] = q.price;
+      PRICE_AT[sym] = Date.now();
+      got = true;
+    });
+    if (got) { renderAlerts(); paintTrades(); renderWatchlist(); }
   });
 }
 
@@ -2100,7 +2191,10 @@ function loadTickers(force) {
 
   /* The repo file first: one same-origin GET that nothing can block, so the
      row has real numbers on it before any live request is even sent. */
-  loadTickerFile(true);   // loadTickers has already applied its own TTL
+  /* Not forced: loadTickers is already behind its own 60s TTL, and checkAlerts
+     often fetched this same file moments ago. Forcing here downloaded it
+     twice on most tab changes. */
+  loadTickerFile(false);
 
   var all = TICKERS.concat(TICKERS_MINI);
 
@@ -2503,6 +2597,9 @@ var REPO_EDIT_URL =
 function alertsSyncJson() {
   var list = store.get(LS.alerts, []).map(function (a) {
     var o = { s: a.s, d: a.d, p: a.p };
+    // The checker resolves the level itself; p rides along only so a reader
+    // of the file sees roughly where the alert sat when it was written.
+    if (a.lvl) o.lvl = a.lvl;
     // Carried through so the trade an alert belongs to survives a round trip
     // to GitHub and back. The checker reads only s, d and p and ignores these.
     if (a.tid) { o.tid = a.tid; o.kind = a.kind; }
@@ -2759,6 +2856,7 @@ function pullAlerts() {
       if (isNaN(p) || p <= 0) continue;
       if (a.d !== 'above' && a.d !== 'below') continue;
       var row = { s: String(a.s).toUpperCase(), d: a.d, p: p, t: Date.now() };
+      if (ALERT_LEVELS[a.lvl]) row.lvl = a.lvl;
       if (a.tid) { row.tid = a.tid; row.kind = a.kind; }
       clean.push(row);
     }

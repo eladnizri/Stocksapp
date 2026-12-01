@@ -1,18 +1,14 @@
 name: Check price alerts
 
-# This is the alert checker, and it stays in charge until something else is
-# proven to be. worker/quotes.js can run the same checks on Cloudflare's
-# scheduler, which fires far more reliably than this one - but a migration
-# that is not finished must never leave the alerts switched off in between.
+# This is the alert checker, and now the only one. worker/quotes.js used to
+# carry a second copy of these checks for Cloudflare's scheduler, switched on
+# by an ALERTS_OWNER repository variable - but the handover never happened,
+# the Worker copy was never run, and a dormant second implementation of
+# "which alerts have already fired" is a way to send everything twice. It has
+# been removed; this workflow always sends.
 #
-# Which one sends is decided by a repository variable, not by code:
-#
-#   ALERTS_OWNER unset or 'github'  -> this workflow sends.  (default)
-#   ALERTS_OWNER = 'cloudflare'     -> this workflow refreshes prices only.
-#
-# Set it only once the Worker has actually delivered a notification. Two
-# schedulers with two separate memories of what already fired would send
-# everything twice.
+# If the ALERTS_OWNER variable still exists under Settings -> Actions ->
+# Variables, delete it. Nothing reads it any more.
 #
 # HOW THIS ACTUALLY GETS RUN
 #
@@ -99,12 +95,8 @@ jobs:
         continue-on-error: true
         run: python scripts/build_tickers.py
 
-      # Skipped only once ALERTS_OWNER says Cloudflare is doing this instead.
-      # A manual run always checks, so the workflow stays usable for --probe
-      # and for testing after the handover.
       - name: Check alerts
         id: check
-        if: ${{ vars.ALERTS_OWNER != 'cloudflare' || github.event_name == 'workflow_dispatch' }}
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           # An undefined repository variable arrives as an empty string rather

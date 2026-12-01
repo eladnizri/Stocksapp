@@ -94,6 +94,20 @@
             </select>
             <input id="a-price" inputmode="decimal" placeholder="מחיר">
           </div>
+          <div class="frow">
+            <!-- A level that moves. "פריצת שיא 52 שבועות" cannot be written
+                 as a fixed price, because the price it means changes every
+                 night - so the alert stores the level and the checker
+                 resolves it on each run. -->
+            <select id="a-lvl" onchange="onAlertLevel()">
+              <option value="">מחיר שאקבע</option>
+              <option value="hi52">שיא 52 שבועות</option>
+              <option value="lo52">שפל 52 שבועות</option>
+              <option value="ma50">ממוצע 50</option>
+              <option value="ma150">ממוצע 150</option>
+              <option value="ma200">ממוצע 200</option>
+            </select>
+          </div>
           <button class="btn" onclick="addAlert()">הוסף התראה</button>
         </div>
         <!-- Which setting actually turns this on differs by who is holding
@@ -225,6 +239,6 @@
   </div>
 </div>
 
-<script src="app.js?v=7192ca7a6c"></script>
+<script src="app.js?v=23b313b634"></script>
 </body>
 </html>

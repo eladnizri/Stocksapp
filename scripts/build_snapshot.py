@@ -26,6 +26,11 @@ from html.parser import HTMLParser
 
 import requests
 
+# Same list the quote refresher prices every fifteen minutes - alerts,
+# watchlist and open positions out of data/alerts.json. One definition of
+# "symbols this app cares about" rather than two that can drift.
+from build_tickers import watched_symbols
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 
@@ -244,11 +249,20 @@ def build_universe(session):
         members.setdefault(s, set()).add("ndx")
 
     if len(members) < 400:
-        path = os.path.join(DATA, "universe.json")
-        if os.path.exists(path):
-            log(f"    only {len(members)} scraped; reusing committed universe")
-            prev = json.load(open(path))
-            return {row["s"]: set(row["i"]) for row in prev["rows"]}
+        # Wikipedia changed its markup, or was unreachable. The previous
+        # snapshot lists the same symbols, so it stands in - this used to be
+        # data/universe.json, a second committed file holding the same thing.
+        # Only the symbols matter now; the sp500/ndx labels went with the
+        # screener that filtered on them.
+        try:
+            prev = json.load(open(os.path.join(DATA, "screener.json")))
+            syms = {row["s"] for row in prev["rows"]}
+        except Exception:
+            syms = set()
+        if syms:
+            log(f"    only {len(members)} scraped; reusing {len(syms)} "
+                f"symbols from the previous snapshot")
+            return {s: set() for s in syms}
         raise SystemExit(f"universe too small ({len(members)}) and no fallback")
 
     log(f"    total unique: {len(members)}")
@@ -963,19 +977,27 @@ def fetch_history(session, symbol, days=400):
     """Daily OHLCV from Nasdaq, newest first in their response."""
     end = dt.date.today()
     start = end - dt.timedelta(days=int(days * 1.5))
-    url = (f"https://api.nasdaq.com/api/quote/{symbol}/historical"
-           f"?assetclass=stocks&fromdate={start}&todate={end}&limit={days}")
-    try:
-        r = session.get(url, timeout=30)
-    except Exception:
-        return None
-    if r.status_code != 200:
-        return None
-    try:
-        table = (r.json().get("data") or {}).get("tradesTable") or {}
-        rows = table.get("rows") or []
-    except Exception:
-        return None
+    rows = []
+    # ETFs answer under assetclass=etf, not stocks - XLF, SPY and friends are
+    # on the watchlist now that the scan follows it. Same fallback order
+    # build_tickers.py already uses.
+    for assetclass in ("stocks", "etf"):
+        url = (f"https://api.nasdaq.com/api/quote/{symbol}/historical"
+               f"?assetclass={assetclass}&fromdate={start}&todate={end}"
+               f"&limit={days}")
+        try:
+            r = session.get(url, timeout=30)
+        except Exception:
+            return None
+        if r.status_code != 200:
+            continue
+        try:
+            table = (r.json().get("data") or {}).get("tradesTable") or {}
+            rows = table.get("rows") or []
+        except Exception:
+            rows = []
+        if rows:
+            break
     out = []
     for row in rows:
         c = parse_money(row.get("close"))
@@ -1327,34 +1349,39 @@ def main():
     members = build_universe(web)
     core = sorted(members)          # index members: the full fundamental scan
 
-    # Everything liquid enough to have a chart worth screening. These get
-    # price history and nothing else - no SEC filings, no analyst targets, no
-    # fundamentals - because the screener that reads them is technical, and
-    # fetching filings for three thousand extra companies would turn a twelve
-    # minute job into an hour-plus one for data nothing would display.
+    # One request, and it carries a name, a sector and a market cap for every
+    # listed US ticker. That part was never the expensive bit - the history
+    # fetch below is, at one request per symbol - so the listing stays and the
+    # history list is what gets narrowed.
     wide = {} if args.no_wide else fetch_wide_universe(web, args.wide_min_cap)
-    symbols = sorted(set(core) | set(wide))
+
+    # Price history for the index members plus whatever you are actually
+    # tracking, and nothing else. It used to be every ticker above $500M -
+    # about 3,150 of them - because the screener needed a universe to scan.
+    # The screener is gone; what is left reads levels for one symbol at a
+    # time, so the other 2,600 were 2,600 requests a night for rows no screen
+    # ever opened.
+    tracked = set(watched_symbols())
+    symbols = sorted(set(core) | tracked)
 
     if args.limit:
         # Keep the smoke test on index members, which exercise every phase.
         core = core[:args.limit]
-        symbols = sorted(set(core) | set(list(wide)[:args.limit]))
+        symbols = sorted(set(core[:args.limit]) | tracked)
         log(f"    limited to {len(symbols)} symbols")
     core_set = set(core)
-    log(f"    {len(core)} with fundamentals, "
-        f"{len(symbols) - len(core)} technical-only, {len(symbols)} total")
+    log(f"    {len(core)} index members, "
+        f"{len(symbols) - len(core)} tracked and outside them, "
+        f"{len(symbols)} total")
 
     cik_map = sec_cik_map(sec)
-    sym_cik = {s: cik_map[s][0] for s in core if s in cik_map}
-    sym_name = {s: cik_map[s][1] for s in core if s in cik_map}
-    log(f"    {len(sym_cik)}/{len(core)} index symbols resolved to a CIK")
+    sym_name = {s: cik_map[s][1] for s in symbols if s in cik_map}
 
-    sectors = fetch_sectors(web, sec, core, sym_cik)
-    # The wide list already carries a sector per row, free, from the same
-    # response the symbols came from - no second lookup for them.
-    for sym, meta in wide.items():
-        if sym not in sectors and meta.get("sector"):
-            sectors[sym] = meta["sector"]
+    # Sectors come from the wide listing, which already has one per row from a
+    # request we have made anyway. fetch_sectors read them from SEC instead,
+    # one request per index member - 500+ requests for a line of subtitle.
+    sectors = {s: wide[s]["sector"] for s in symbols
+               if wide.get(s, {}).get("sector")}
 
     # Analyst targets and SEC fundamentals are no longer fetched. They fed the
     # score ring, the fair-value model, the fundamentals table and the analyst
@@ -1406,15 +1433,10 @@ def main():
         if not t:
             continue
 
-        # "wide" is a membership label like sp500 and ndx, so the app's
-        # existing index chips can include or exclude the technical-only
-        # names without a second mechanism. A row with no label at all would
-        # be filtered out by every chip and silently never appear.
-        tags = sorted(members.get(sym, []))
-        if not tags:
-            tags = ["wide"]
-        r = {"s": sym, "n": sym_name.get(sym, "") or wide.get(sym, {}).get("name", ""),
-             "i": tags}
+        # The index membership labels ("i") are gone: they existed for the
+        # screener's index chips, and nothing reads them now.
+        r = {"s": sym,
+             "n": sym_name.get(sym, "") or wide.get(sym, {}).get("name", "")}
         if sectors.get(sym):
             r["sec"] = sectors[sym]
         if earnings.get(sym):
@@ -1434,8 +1456,8 @@ def main():
         "sources": {
             "prices": "Nasdaq historical API",
             "earnings": "Nasdaq earnings calendar",
-            "universe": "Wikipedia S&P 500 + Nasdaq-100, widened with the "
-                        "Nasdaq screener listing",
+            "universe": "Wikipedia S&P 500 + Nasdaq-100, plus the symbols in "
+                        "data/alerts.json",
         },
         "rows": rows,
     }
@@ -1445,11 +1467,6 @@ def main():
         json.dump(out, fh, separators=(",", ":"))
     size = os.path.getsize(path)
     log(f"    wrote {path} ({size / 1024:.0f} KB)")
-
-    uni = {"generated": out["generated"],
-           "rows": [{"s": s, "i": sorted(members[s])} for s in sorted(members)]}
-    with open(os.path.join(DATA, "universe.json"), "w") as fh:
-        json.dump(uni, fh, separators=(",", ":"))
 
     return 0
 

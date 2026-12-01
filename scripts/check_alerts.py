@@ -180,8 +180,32 @@ def load_json(path, default):
         return default
 
 
+# An alert can be anchored to a level that moves instead of to a fixed price:
+# the 52-week extremes and the moving averages. It is stored as the level's
+# name and resolved here, from the nightly snapshot, on every run - so "tell
+# me when it breaks its 52-week high" keeps meaning that as the high moves.
+SCREENER = os.path.join(DATA, "screener.json")
+LEVEL_FIELDS = ("hi52", "lo52", "ma50", "ma150", "ma200")
+LEVEL_LABEL = {"hi52": "שיא 52 שבועות", "lo52": "שפל 52 שבועות",
+               "ma50": "ממוצע 50", "ma150": "ממוצע 150", "ma200": "ממוצע 200"}
+LEVELS = {}          # {symbol: {field: price}}; filled by main()
+
+
+def load_levels():
+    out = {}
+    for row in (load_json(SCREENER, {}).get("rows") or []):
+        t = row.get("t") or {}
+        vals = {k: float(t[k]) for k in LEVEL_FIELDS
+                if isinstance(t.get(k), (int, float))}
+        if vals:
+            out[str(row.get("s") or "").upper()] = vals
+    return out
+
+
 def alert_key(a):
-    return f"{a['s']}|{a['d']}|{a['p']}"
+    # A level alert's price moves nightly, so keying on it would make the
+    # alert forget it had already fired every time the level shifted.
+    return f"{a['s']}|{a['d']}|{a.get('lvl') or a['p']}"
 
 
 def watch_list(raw):
@@ -330,11 +354,26 @@ def normalise(raw):
             continue
         sym = str(a.get("s") or "").strip().upper()
         d = a.get("d")
+        if not sym or d not in ("above", "below"):
+            continue
+
+        lvl = a.get("lvl")
+        if lvl in LEVEL_FIELDS:
+            # Resolved once, here, so fired() and rearmed() below never need
+            # to know a level alert from a fixed-price one.
+            p = LEVELS.get(sym, {}).get(lvl)
+            if p is None or p <= 0:
+                log(f"    skipping {sym} {d} {lvl}: no such level in the "
+                    f"snapshot")
+                continue
+            out.append({"s": sym, "d": d, "p": p, "lvl": lvl})
+            continue
+
         try:
             p = float(a.get("p"))
         except (TypeError, ValueError):
             continue
-        if not sym or d not in ("above", "below") or p <= 0:
+        if p <= 0:
             continue
         out.append({"s": sym, "d": d, "p": p})
     return out
@@ -655,6 +694,11 @@ def main():
         friends_raw = {}
     friends_raw, friends_changed = refresh_friends(sess, friends_raw)
 
+    # Before load_users, which resolves every level alert against this.
+    global LEVELS
+    LEVELS = load_levels()
+    log(f"    levels for {len(LEVELS)} symbols")
+
     raw = load_json(ALERTS, {})
     users = load_users(raw, friends_raw, topic)
 
@@ -742,10 +786,14 @@ def main():
             note = ""
             if sources.get(a["s"]) == "close":
                 note = "\n(מחיר סגירה אחרון — לא ציטוט חי)"
+            # A level alert names the level; the bare number would not say
+            # which of a dozen 52-week highs it was.
+            what = LEVEL_LABEL.get(a.get("lvl"), "")
             ok = notify(
                 user["topic"],
-                f"{a['s']} {a['p']:g}$",
-                f"{a['s']} {word} ${a['p']:g}\nכעת ${price:,.2f}{note}",
+                f"{a['s']} {what}" if what else f"{a['s']} {a['p']:g}$",
+                f"{a['s']} {word} {what + ' — ' if what else ''}"
+                f"${a['p']:g}\nכעת ${price:,.2f}{note}",
                 [tag],
                 args.dry_run,
             )
