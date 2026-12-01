@@ -983,8 +983,7 @@ function alertKey(a) { return a.s + '|' + a.d + '|' + (a.lvl || a.p); }
 function onAlertLevel() {
   var lvl = $('#a-lvl').value;
   var px = $('#a-price');
-  px.disabled = !!lvl;
-  px.placeholder = lvl ? ALERT_LEVELS[lvl] : 'מחיר';
+  px.style.display = lvl ? 'none' : '';
   if (lvl) px.value = '';
 }
 
