@@ -10,38 +10,6 @@
  */
 'use strict';
 
-/* The previous version of this app installed a service worker that cached the
-   whole site. It is still registered on any device that opened the old app and
-   would keep serving those files over these ones. Tear it down on every start
-   - unregistering is idempotent, so this costs nothing once it is gone. */
-(function purgeOldServiceWorker() {
-  try {
-    if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        regs.forEach(function (r) { r.unregister(); });
-      }).catch(function () {});
-    }
-    if (window.caches && caches.keys) {
-      caches.keys().then(function (keys) {
-        keys.forEach(function (k) { caches.delete(k); });
-      }).catch(function () {});
-    }
-  } catch (e) {}
-})();
-
-/* Keys the screener, the comparison table, the search history and the sector
-   cache used. The features are gone, but a device that ran the old app still
-   holds their values - and the screener cache in particular was large enough
-   to matter against the 5MB localStorage quota the live-quote cache now has
-   to fit inside. Removing a missing key is a no-op, so this is safe to leave
-   in place permanently. */
-(function dropRetiredKeys() {
-  ['sa_filters', 'sa_idx', 'sa_recent', 'sa_screens', 'sa_sectors',
-   'sa_conds', 'sa_compare'].forEach(function (k) {
-    try { localStorage.removeItem(k); } catch (e) {}
-  });
-})();
-
 var $ = function (s) { return document.querySelector(s); };
 
 var LS = {
@@ -3869,6 +3837,15 @@ function greet() {
    cache has never seen. Self-healing from here on: every future deploy lands
    without anyone clearing anything. */
 function checkForUpdate() {
+  /* Only until a service worker is in charge. Both mechanisms exist to get a
+     stale page replaced, and both do it by reloading - running them together
+     means two reloads for one deploy, and a race over which one wins. The
+     worker is the better of the two once it is installed: it also fixes the
+     stale index.html this was written for, because it fetches network-first.
+     This stays for the visit on which the worker is still installing, and for
+     any browser that has none. */
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) return;
+
   var el = document.querySelector('script[src*="app.js"]');
   var m = el && /[?&]v=([0-9a-f]+)/.exec(el.getAttribute('src') || '');
   var running = m ? m[1] : null;
@@ -3888,8 +3865,67 @@ function checkForUpdate() {
     .catch(function () {});
 }
 
+/* Registers the worker and drives the half of the update flow that the page
+   owns: notice a new worker waiting, offer it, and reload once it takes over.
+   Deliberately not automatic - a reload in the middle of typing a stop level
+   loses what was being typed. */
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  // Not from file://, where registration throws rather than returning.
+  if (!/^https?:$/.test(location.protocol)) return;
+
+  navigator.serviceWorker.register('sw.js').then(function (reg) {
+    var modal = $('#update-modal');
+    var yes = $('#update-btn');
+    var later = $('#update-later');
+
+    var offer = function (worker) {
+      if (!modal || !worker) return;
+      modal.hidden = false;
+      yes.onclick = function () {
+        yes.disabled = true;
+        worker.postMessage('SKIP_WAITING');
+      };
+      if (later) later.onclick = function () { modal.hidden = true; };
+    };
+
+    // Already waiting from an earlier visit.
+    if (reg.waiting) offer(reg.waiting);
+
+    reg.addEventListener('updatefound', function () {
+      var fresh = reg.installing;
+      if (!fresh) return;
+      fresh.addEventListener('statechange', function () {
+        /* controller is null on the very first install, when there is no old
+           version to replace - offering an update then would be offering the
+           page it is already showing. */
+        if (fresh.state === 'installed' && navigator.serviceWorker.controller) {
+          offer(fresh);
+        }
+      });
+    });
+
+    // The worker took over: load the page it is now serving.
+    var reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
+
+    // The browser checks about once a day on its own, which is no use to a
+    // PWA someone leaves open all session.
+    setInterval(function () { reg.update().catch(function () {}); },
+                30 * 60 * 1000);
+  }).catch(function (e) {
+    // A failed registration must not take the app down with it.
+    try { console.warn('SW registration failed:', e); } catch (_) {}
+  });
+}
+
 function boot() {
   checkForUpdate();
+  registerServiceWorker();
   $('#greet').textContent = greet();
   enableSwipe();
   enableSheetSwipe();

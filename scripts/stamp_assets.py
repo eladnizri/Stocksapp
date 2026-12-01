@@ -16,6 +16,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX = os.path.join(ROOT, "index.html")
+SW = os.path.join(ROOT, "sw.js")
 ASSETS = ["app.js", "style.css"]
 
 
@@ -71,14 +72,54 @@ def main():
             fh.write(payload)
         print(f"version.json -> {digests}")
 
-    if html == original:
-        print("already current")
-        return 0
+    if html != original:
+        with open(INDEX, "w", encoding="utf-8") as fh:
+            fh.write(html)
+        print("index.html updated")
+    else:
+        print("index.html already current")
 
-    with open(INDEX, "w", encoding="utf-8") as fh:
-        fh.write(html)
-    print("index.html updated")
+    # The service worker's VERSION, last, because it is taken from the final
+    # index.html - the one this script may have just rewritten.
+    stamp_service_worker()
     return 0
+
+
+def stamp_service_worker():
+    """Rewrite VERSION in sw.js from what the browser would actually serve.
+
+    The browser decides there is an update by comparing sw.js byte for byte,
+    so this string is the update signal for the whole app. Deriving it from
+    the content of index.html, app.js and style.css means it changes when one
+    of them changes and not otherwise: a version bumped by hand gets
+    forgotten, and one bumped every build prompts people to reload for a
+    deploy that changed nothing they can see.
+    """
+    if not os.path.exists(SW):
+        print("  sw.js: missing, skipped")
+        return
+
+    h = hashlib.sha256()
+    for name in ("index.html", "app.js", "style.css"):
+        path = os.path.join(ROOT, name)
+        if os.path.exists(path):
+            with open(path, "rb") as fh:
+                h.update(fh.read())
+    digest = h.hexdigest()[:10]
+
+    with open(SW, encoding="utf-8") as fh:
+        src = original = fh.read()
+    src, n = re.subn(r'(const VERSION = ")[^"]*(")',
+                     r"\g<1>" + digest + r"\g<2>", src, count=1)
+    if not n:
+        print("  sw.js: no VERSION line to stamp", file=sys.stderr)
+        raise SystemExit(1)
+    if src == original:
+        print(f"  sw.js: VERSION already {digest}")
+        return
+    with open(SW, "w", encoding="utf-8") as fh:
+        fh.write(src)
+    print(f"  sw.js VERSION -> {digest}")
 
 
 if __name__ == "__main__":

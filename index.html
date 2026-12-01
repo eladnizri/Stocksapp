@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9e862d45c1">
+<link rel="stylesheet" href="style.css?v=0a23cdb3ec">
 </head>
 <body>
 
@@ -239,6 +239,19 @@
   </div>
 </div>
 
-<script src="app.js?v=30d4db0f37"></script>
+<!-- Update prompt. Shown only when a new service worker has installed and
+     is waiting; "עדכן עכשיו" lets it take over and the page reloads. -->
+<div class="modal-update" id="update-modal" hidden role="dialog" aria-modal="true"
+     aria-labelledby="update-h">
+  <div id="update-card">
+    <div class="update-icon">🚀</div>
+    <h2 id="update-h">עדכון זמין</h2>
+    <p>גרסה חדשה של האפליקציה מוכנה.<br>העדכון ייטען מחדש את הדף.</p>
+    <button class="btn" id="update-btn">עדכן עכשיו</button>
+    <button class="btn ghost" id="update-later">אחר כך</button>
+  </div>
+</div>
+
+<script src="app.js?v=0596cc0435"></script>
 </body>
 </html>

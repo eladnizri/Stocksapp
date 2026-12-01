@@ -894,3 +894,57 @@ a.btn { display: block; text-decoration: none; }
     box-shadow: var(--shadow);
   }
 }
+
+/* ------------------------------------------------------- update prompt -- */
+/* Shown when a new service worker is installed and waiting. Built from the
+   app's own tokens rather than the guide's dark palette, so it does not read
+   as a browser dialog dropped on top of the page. */
+.modal-update {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(28, 52, 42, .5);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  animation: up-fade .2s ease;
+}
+/* [hidden] alone loses to display:flex, so it has to be restated. */
+.modal-update[hidden] { display: none; }
+
+#update-card {
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  padding: 28px 22px 20px;
+  max-width: 340px;
+  width: 100%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: up-rise .25s cubic-bezier(.22, 1, .36, 1);
+}
+#update-card .update-icon { font-size: 42px; line-height: 1; }
+#update-card h2 {
+  font-size: 1.22rem; font-weight: 800; margin: 0; color: var(--ink);
+}
+#update-card p {
+  font-size: .84rem; color: var(--ink-2); margin: 0; line-height: 1.55;
+}
+#update-card .btn { margin-top: 4px; }
+#update-card .btn.ghost { max-width: none; }
+
+@keyframes up-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes up-rise {
+  from { transform: translateY(20px); opacity: 0 }
+  to   { transform: translateY(0);    opacity: 1 }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-update, #update-card { animation: none; }
+}
