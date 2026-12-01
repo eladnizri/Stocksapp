@@ -21,10 +21,32 @@
       "s": "GOOGL",
       "d": "above",
       "p": 305
+    },
+    {
+      "s": "META",
+      "d": "below",
+      "p": 625,
+      "tid": 1796156412770,
+      "kind": "stop"
+    },
+    {
+      "s": "META",
+      "d": "above",
+      "p": 720,
+      "tid": 1796156412770,
+      "kind": "target"
     }
   ],
   "watch": [
     "META"
   ],
-  "positions": []
+  "positions": [
+    {
+      "s": "META",
+      "entry": 650.85,
+      "qty": 0.1536,
+      "stop": 625,
+      "target": 720
+    }
+  ]
 }
