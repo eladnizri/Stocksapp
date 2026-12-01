@@ -29,7 +29,14 @@ import requests
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 
-SEC_UA = "Stocksapp-Screener/1.0 (eladn2006@gmail.com)"
+# SEC's fair-access policy asks for a contact address in the User-Agent, so
+# one has to be sent - but this repository is public, and the address was
+# committed in plain text where any scraper reading GitHub could harvest it.
+# It comes from the environment instead. Set SEC_CONTACT as a repository
+# secret; without it the scan still runs, and SEC may rate-limit it harder.
+SEC_CONTACT = os.environ.get("SEC_CONTACT", "").strip()
+SEC_UA = ("Stocksapp-Screener/1.0" +
+          (f" ({SEC_CONTACT})" if SEC_CONTACT else ""))
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
               "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 "
               "Safari/537.36")
@@ -1105,6 +1112,19 @@ def compute_technicals(bars):
     return {k: v for k, v in t.items() if v is not None}
 
 
+# Exactly the technical fields the app reads, and nothing else.
+#
+# compute_technicals still derives avgVol, volRatio, cross150 and cross200 -
+# they were the screener's chips, and the screener is gone. Emitting them cost
+# nothing to compute but shipped four more numbers per row to every phone on
+# every open, three thousand rows at a time.
+KEEP_TECHNICALS = {
+    "price", "ma50", "ma150", "ma200", "rsi", "atr", "atrPct",
+    "hi52", "lo52", "chg1d", "chg1m", "chg3m", "chg6m", "chg12m",
+    "from52High", "vma50", "vma150", "vma200",
+}
+
+
 # ==========================================================================
 # Scoring
 # ==========================================================================
@@ -1196,6 +1216,24 @@ def clean(d):
     return {k: round_sig(v) for k, v in d.items() if v is not None}
 
 
+# Four decimal places on a $172 stock is noise that nothing displays: the app
+# formats prices to two and percentages to one. Measured over the real file,
+# carrying the extra digits cost 121 KB uncompressed and 87 KB gzipped - about
+# a quarter of the whole download - for precision no screen ever shows.
+PRICE_FIELDS = {"price", "ma50", "ma150", "ma200", "atr", "hi52", "lo52"}
+
+
+def round_technicals(t):
+    out = {}
+    for k, v in t.items():
+        if k not in KEEP_TECHNICALS:
+            continue
+        if isinstance(v, float):
+            v = round(v, 2) if k in PRICE_FIELDS else round(v, 1)
+        out[k] = v
+    return out
+
+
 def load_previous(path):
     """The snapshot from the last run, read before this run overwrites it."""
     try:
@@ -1283,10 +1321,6 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(DATA, exist_ok=True)
-    # Read before anything else can overwrite it - this is the previous run,
-    # and it is the only copy of it that will ever exist.
-    prev_snapshot = load_previous(os.path.join(DATA, "screener.json"))
-
     sec = sec_session()
     web = web_session()
 
@@ -1322,12 +1356,16 @@ def main():
         if sym not in sectors and meta.get("sector"):
             sectors[sym] = meta["sector"]
 
-    analyst = fetch_analyst(core, workers=args.workers)
+    # Analyst targets and SEC fundamentals are no longer fetched. They fed the
+    # score ring, the fair-value model, the fundamentals table and the analyst
+    # card - every one of which went away when the app became a swing tracker.
+    # Between them they cost ~100 EDGAR frame requests and one Nasdaq request
+    # per index member, for data nothing now reads. fetch_analyst,
+    # collect_fundamentals, derive_fundamentals and score_row are left in this
+    # file: bringing any of them back is one call, not a rewrite.
     earnings = fetch_earnings_dates(web)
 
-    facts = collect_fundamentals(sec, set(sym_cik.values()))
-
-    log(f"[7/8] Prices and technicals for {len(symbols)} symbols")
+    log(f"[6/7] Prices and technicals for {len(symbols)} symbols")
     hist = {}
     # The wide universe multiplies this phase by roughly six, and it is one
     # request per symbol with no bulk alternative. More workers than the SEC
@@ -1356,17 +1394,16 @@ def main():
             f"history - Nasdaq is likely throttling, and the screener is "
             f"missing symbols rather than reporting an error")
 
-    log("[8/8] Assemble")
+    log("[7/7] Assemble")
     rows = []
     for sym in symbols:
-        cik = sym_cik.get(sym)
-        raw = facts.get(cik, {})
-        f = derive_fundamentals(raw) if raw else {}
         bars = hist.get(sym)
         # A recent listing can have fewer than 60 closes, and compute_technicals
         # returns None for those rather than emitting misleading averages.
         t = (compute_technicals(bars) or {}) if bars else {}
-        if not t and not f:
+        # Without technicals there is nothing left in a row worth shipping:
+        # the fundamentals that used to justify one are no longer emitted.
+        if not t:
             continue
 
         # "wide" is a membership label like sp500 and ndx, so the app's
@@ -1380,52 +1417,28 @@ def main():
              "i": tags}
         if sectors.get(sym):
             r["sec"] = sectors[sym]
-        if analyst.get(sym):
-            r["an"] = analyst[sym]
         if earnings.get(sym):
             r["er"] = earnings[sym]
-        price = t.get("price")
-        shares = f.get("shares")
-        if price and shares:
-            r["mcap"] = price * shares
-        elif wide.get(sym, {}).get("cap"):
-            # No filings to derive it from, but the listing itself carries one.
-            r["mcap"] = wide[sym]["cap"]
-        if price and f.get("epsTTM"):
-            r["pe"] = price / f["epsTTM"] if f["epsTTM"] > 0 else None
-        if r.get("mcap") and f.get("revTTM"):
-            r["ps"] = r["mcap"] / f["revTTM"]
-        if r.get("mcap") and f.get("equity") and f["equity"] > 0:
-            r["pb"] = r["mcap"] / f["equity"]
-        if r.get("mcap") and f.get("fcf") and f["fcf"] > 0:
-            r["pfcf"] = r["mcap"] / f["fcf"]
 
         r = {k: (v if isinstance(v, (str, list)) else round_sig(v))
              for k, v in r.items() if v is not None}
-        r["sc"] = score_row({**r, "f": f, "t": t})
-        r["f"] = clean(f)
-        r["t"] = clean(t)
+        r["t"] = round_technicals(clean(t))
         rows.append(r)
 
-    scored = sum(1 for r in rows if r.get("sc", {}).get("total") is not None)
-    tech_only = sum(1 for r in rows if r["s"] not in core_set)
-    log(f"    {len(rows)} rows, {scored} fully scored, "
-        f"{tech_only} technical-only")
+    outside = sum(1 for r in rows if r["s"] not in core_set)
+    log(f"    {len(rows)} rows, {outside} outside the indices")
 
     out = {
         "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "count": len(rows),
         "sources": {
-            "fundamentals": "SEC EDGAR XBRL frames",
             "prices": "Nasdaq historical API",
+            "earnings": "Nasdaq earnings calendar",
             "universe": "Wikipedia S&P 500 + Nasdaq-100, widened with the "
-                        "Nasdaq screener listing for technical-only rows",
+                        "Nasdaq screener listing",
         },
         "rows": rows,
     }
-    changes = compute_changes(prev_snapshot, rows)
-    if changes:
-        out["changes"] = changes
 
     path = os.path.join(DATA, "screener.json")
     with open(path, "w") as fh:
@@ -1438,8 +1451,6 @@ def main():
     with open(os.path.join(DATA, "universe.json"), "w") as fh:
         json.dump(uni, fh, separators=(",", ":"))
 
-    if scored < len(rows) * 0.4:
-        log("WARNING: fewer than 40% of rows scored - check SEC coverage")
     return 0
 
 

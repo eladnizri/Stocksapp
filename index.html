@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>ניתוח מניות</title>
+<title>סוונגים והתראות</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="מניות">
+<meta name="apple-mobile-web-app-title" content="סוונגים">
 <meta name="theme-color" content="#e3f4ec">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=22beaee0d2">
+<link rel="stylesheet" href="style.css?v=9e862d45c1">
 </head>
 <body>
 
@@ -46,69 +46,10 @@
       </div>
 
       <div class="card">
-        <div class="card-h"><span>פתוחות</span>
+        <div class="card-h"><span>סוונגים פתוחים</span>
           <span class="sub" id="homeTradeCount"></span></div>
-        <div id="homeTrades"><div class="msg">אין עסקאות פתוחות.</div></div>
+        <div id="homeTrades"><div class="msg">אין סוונגים פתוחים.</div></div>
       </div>
-    </section>
-
-    <!-- ============================================ market ============= -->
-    <section class="page" id="p-market">
-      <div class="head">
-        <div>
-          <div class="kicker">ניתוח</div>
-          <h1>שוק</h1>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>ניתוח מניה</span></div>
-        <div class="search-wrap">
-          <input class="search" id="q" type="search" autocomplete="off"
-                 placeholder="חפש לפי סימבול או שם חברה…"
-                 oninput="onSearch(this.value)">
-          <div class="res" id="results"></div>
-        </div>
-        <div style="margin-top:11px" id="recentWrap"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>השוואה</span>
-          <span class="sub">עד 3 מניות</span></div>
-        <div class="frow">
-          <input id="c-sym" placeholder="הוסף סימבול" autocomplete="off"
-                 autocapitalize="characters">
-          <button class="btn ghost" style="max-width:96px"
-                  onclick="addCompare()">הוסף</button>
-        </div>
-        <div id="compare"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>מה השתנה</span>
-          <span class="sub" id="chgSince"></span></div>
-        <div id="changes"><div class="msg">טוען…</div></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>דוחות קרובים</span>
-          <span class="sub">7 ימים</span></div>
-        <div id="earnSoon"><div class="msg">טוען…</div></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>רוחב השוק</span>
-          <span class="sub">מתוך <span id="bdCount">—</span> מניות</span></div>
-        <div id="breadth"><div class="msg">טוען…</div></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>כוח סקטורים</span>
-          <span class="sub">חציון חודש</span></div>
-        <div id="sectors"><div class="msg">טוען…</div></div>
-      </div>
-
-
     </section>
 
     <!-- ============================================ watch ============== -->
@@ -116,7 +57,7 @@
       <div class="head">
         <div>
           <div class="kicker">מעקב</div>
-          <h1>התראות וסורק</h1>
+          <h1>התראות</h1>
         </div>
       </div>
 
@@ -164,35 +105,43 @@
       </div>
 
       <div class="card">
-        <div class="card-h"><span>סורק מניות</span>
-          <span class="sub" id="screenCount"></span></div>
-        <div class="chips" id="idxChips" style="margin-bottom:9px"></div>
-        <!-- Every question here is yes/no: no ranges, no sector categories -
-             just the chips that are lit. -->
-        <div class="chips" id="condChips" style="margin-bottom:13px"></div>
-        <div id="savedScreens" style="margin-bottom:13px"></div>
-        <div class="frow" style="margin-top:4px">
-          <button class="btn" onclick="runScreen()">סרוק</button>
-          <button class="btn ghost" style="max-width:96px"
-                  onclick="saveScreen()">שמור</button>
-          <button class="btn ghost" style="max-width:80px"
-                  onclick="resetFilters()">נקה</button>
+        <button class="card-h fold-t" data-fold="earn"
+                onclick="toggleFold('earn')">
+          <span>דוחות קרובים</span>
+          <span class="sub">7 ימים</span>
+          <i class="chev"></i>
+        </button>
+        <div class="fold" id="fold-earn">
+          <div id="earnSoon"><div class="msg">טוען…</div></div>
         </div>
-        <div id="screenResults" style="margin-top:13px"></div>
+        <!-- A report under an open swing is the classic way a stop gets
+             gapped through, so this only lists symbols you actually track. -->
+        <div class="disc">רק סימבולים שבמעקב, בהתראות או בסוונג פתוח.</div>
       </div>
+
     </section>
 
     <!-- ============================================ trades ============= -->
     <section class="page" id="p-trades">
       <div class="head">
         <div>
-          <div class="kicker">עסקאות</div>
-          <h1>סטאפים פתוחים</h1>
+          <div class="kicker">סוונגים</div>
+          <h1>הסוונגים שלי</h1>
         </div>
       </div>
 
+      <!-- paintTrades() has always written the open swings into #tradesList,
+           but the element was never in this page - so the tab that is named
+           after them showed the form, the sizing and the journal, and the
+           swings themselves appeared only on the home screen. -->
       <div class="card">
-        <div class="card-h"><span>סטאפ חדש</span>
+        <div class="card-h"><span>סוונגים פתוחים</span>
+          <span class="sub" id="tradeCount"></span></div>
+        <div id="tradesList"><div class="msg">אין סוונגים פתוחים.</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span>סוונג חדש</span>
           <span class="sub" id="tSugNote"></span></div>
         <div class="frow">
           <input id="t-sym" placeholder="סימבול" autocomplete="off"
@@ -243,7 +192,7 @@
       <div class="card">
         <div class="card-h"><span>יומן</span>
           <span class="sub" id="journalStat"></span></div>
-        <div id="journalList"><div class="msg">אין עסקאות סגורות.</div></div>
+        <div id="journalList"><div class="msg">אין סוונגים סגורים.</div></div>
       </div>
     </section>
 
@@ -256,30 +205,26 @@
       <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
       <span>בית</span>
     </button>
-    <button class="tab" data-page="market" onclick="goTab('market')">
-      <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
-      <span>שוק</span>
-    </button>
     <button class="tab" data-page="watch" onclick="goTab('watch')">
       <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
       <span>מעקב</span>
     </button>
     <button class="tab" data-page="trades" onclick="goTab('trades')">
       <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
-      <span>עסקאות</span>
+      <span>סוונגים</span>
     </button>
   </nav>
 </div>
 
-<!-- ============================================== analysis sheet ======== -->
+<!-- ============================================== symbol sheet ========== -->
 <div class="modal hidden" id="sheet">
   <div class="modal-backdrop" onclick="closeSheet()"></div>
-  <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="ניתוח מניה">
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="כרטיס מניה">
     <div class="sheet-grip"></div>
     <div id="sheetBody"></div>
   </div>
 </div>
 
-<script src="app.js?v=80956babfd"></script>
+<script src="app.js?v=7192ca7a6c"></script>
 </body>
 </html>

@@ -29,18 +29,25 @@
   } catch (e) {}
 })();
 
+/* Keys the screener, the comparison table, the search history and the sector
+   cache used. The features are gone, but a device that ran the old app still
+   holds their values - and the screener cache in particular was large enough
+   to matter against the 5MB localStorage quota the live-quote cache now has
+   to fit inside. Removing a missing key is a no-op, so this is safe to leave
+   in place permanently. */
+(function dropRetiredKeys() {
+  ['sa_filters', 'sa_idx', 'sa_recent', 'sa_screens', 'sa_sectors',
+   'sa_conds', 'sa_compare'].forEach(function (k) {
+    try { localStorage.removeItem(k); } catch (e) {}
+  });
+})();
+
 var $ = function (s) { return document.querySelector(s); };
 
 var LS = {
   alerts: 'sa_alerts',
-  filters: 'sa_filters',
-  idx: 'sa_idx',
   snap: 'sa_snap',
   proxy: 'sa_proxy',
-  recent: 'sa_recent',
-  screens: 'sa_screens',
-  sectors: 'sa_sectors',
-  conds: 'sa_conds',
   /* A GitHub token, so the app can write the alert list into the repo the
      scheduled checker reads. It stays on this device and is never sent
      anywhere but api.github.com. */
@@ -52,7 +59,6 @@ var LS = {
   trades: 'sa_trades',
   risk: 'sa_risk',
   watch: 'sa_watch',
-  compare: 'sa_compare',
   folds: 'sa_folds',
   /* Last known index/mini-ticker quotes, so a reload during a proxy outage
      paints real numbers instead of a bare skeleton. */
@@ -127,21 +133,14 @@ function rsiColor(v) {
   return 'var(--muted)';
 }
 
-/* Colour ramp for 0..100 scores: red -> brass -> green. */
-function scoreColor(v) {
+/* Colour ramp for any 0..100 band: red -> brass -> green. Used by the metric
+   bars, where 100 always means "the good end" of whatever is being shown. */
+function bandColor(v) {
   if (v == null) return 'var(--muted)';
   if (v >= 70) return 'var(--gain)';
   if (v >= 50) return '#7E9A3C';
   if (v >= 30) return 'var(--watch)';
   return 'var(--loss)';
-}
-function scoreVerdict(v) {
-  if (v == null) return 'אין מספיק נתונים';
-  if (v >= 80) return 'חזק מאוד';
-  if (v >= 65) return 'חזק';
-  if (v >= 50) return 'סביר';
-  if (v >= 35) return 'חלש';
-  return 'חלש מאוד';
 }
 
 /* ------------------------------------------------------------- transport */
@@ -467,15 +466,12 @@ function loadSnapshot() {
 function useSnapshot(d, isCache) {
   SNAP = d;
   SNAP_BY_SYM = {};
-  SECTOR_MED = null;      // recomputed against the new rows on next use
   for (var i = 0; i < d.rows.length; i++) SNAP_BY_SYM[d.rows[i].s] = d.rows[i];
   renderDataStatus(null, isCache);
-  var uc = $('#screenCount');
-  if (uc) uc.textContent = d.rows.length + ' מניות';
 }
 
 /* ------------------------------------------------------------ navigation */
-var TAB_ORDER = ['home', 'market', 'watch', 'trades'];
+var TAB_ORDER = ['home', 'watch', 'trades'];
 
 function reduced() {
   try {
@@ -517,18 +513,6 @@ function paintBars(root, animate) {
   requestAnimationFrame(function () { requestAnimationFrame(apply); });
 }
 
-function animateCount(el, to, dur) {
-  if (!el || to == null || isNaN(to)) return;
-  if (reduced()) { el.textContent = Math.round(to); return; }
-  var t0 = 0;
-  var step = function (now) {
-    if (!t0) t0 = now;
-    var p = Math.min(1, (now - t0) / (dur || 850));
-    el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3)));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
 
 function goTab(name, opts) {
   var idx = TAB_ORDER.indexOf(name);
@@ -568,14 +552,10 @@ function goTab(name, opts) {
   }
 
   if (name === 'watch') {
-    renderWatchlist(); renderAlerts(); checkAlerts(false); renderFilters();
+    renderWatchlist(); renderAlerts(); renderEarningsSoon(); checkAlerts(false);
   }
   if (name === 'trades') { renderTrades(); }
   if (name === 'home') { renderHome(); }
-  if (name === 'market') {
-    renderBreadth(); renderSectors();
-    renderChanges(); renderEarningsSoon(); renderCompare();
-  }
 }
 
 function currentTab() {
@@ -620,74 +600,9 @@ document.addEventListener('keydown', function (e) {
 });
 
 
-function onSearch(term) {
-  var box = $('#results');
-  term = (term || '').trim().toUpperCase();
-  if (!term) { box.innerHTML = ''; renderRecent(); return; }
-  if (!SNAP) { box.innerHTML = '<div class="msg">טוען נתונים…</div>'; return; }
 
-  /* Rank exact ticker prefixes first, then company-name matches, so typing
-     "MU" surfaces Micron before every company with "mu" in its name. */
-  var hits = [];
-  var seen = {};
-  var push = function (r) {
-    if (!seen[r.s]) { seen[r.s] = 1; hits.push(r); }
-  };
-  var rows = SNAP.rows;
-  var i;
-  for (i = 0; i < rows.length && hits.length < 25; i++) {
-    if (rows[i].s.indexOf(term) === 0) push(rows[i]);
-  }
-  for (i = 0; i < rows.length && hits.length < 25; i++) {
-    if ((rows[i].n || '').toUpperCase().indexOf(term) === 0) push(rows[i]);
-  }
-  for (i = 0; i < rows.length && hits.length < 25; i++) {
-    if ((rows[i].n || '').toUpperCase().indexOf(term) > 0) push(rows[i]);
-  }
-  if (!hits.length) {
-    box.innerHTML = '<div class="msg">לא נמצא. אפשר לנתח כל סימבול —' +
-      ' <button class="chip" onclick="analyze(\'' + esc(term) + '\')">' +
-      'נתח ' + esc(term) + '</button></div>';
-    return;
-  }
-  box.innerHTML = hits.map(function (r) {
-    var sc = (r.sc && r.sc.total != null) ? r.sc.total : null;
-    return '<button class="hit" onclick="analyze(\'' + r.s + '\')">' +
-      '<span class="sym">' + r.s + '</span>' +
-      '<span class="nm">' + esc(r.n || (r.i || []).map(idxLabel).join(' · ')) + '</span>' +
-      '<span class="sc" style="color:' + scoreColor(sc) + '">' +
-        (sc == null ? '—' : sc) + '</span></button>';
-  }).join('');
-}
 
-function idxLabel(i) {
-  return i === 'sp500' ? 'S&P 500'
-       : i === 'ndx' ? 'נאסד״ק 100'
-       /* Everything liquid enough to chart that is in neither index. These
-          rows carry technicals only - no filings behind them - which is all
-          this screener asks for. */
-       : i === 'wide' ? 'מחוץ למדדים'
-       : i;
-}
 
-function renderRecent() {
-  var rec = store.get(LS.recent, []);
-  var box = $('#recentWrap');
-  if (!box) return '';
-  box.innerHTML = rec.length
-    ? '<div class="chips">' + rec.slice(0, 8).map(function (s) {
-        return '<button class="chip" onclick="analyze(\'' + esc(s) + '\')">' +
-          esc(s) + '</button>';
-      }).join('') + '</div>'
-    : '';
-  return '';
-}
-
-function pushRecent(sym) {
-  var rec = store.get(LS.recent, []).filter(function (s) { return s !== sym; });
-  rec.unshift(sym);
-  store.set(LS.recent, rec.slice(0, 10));
-}
 
 /* ============================================================ watchlist ==
  * Symbols you are following but have neither an alert nor a position on.
@@ -719,7 +634,7 @@ function inWatchlist(sym) { return watchlist().indexOf(sym) >= 0; }
 
 function toggleWatch(sym) {
   if (inWatchlist(sym)) removeWatch(sym); else addWatch(sym);
-  if (CUR === sym) analyze(sym);      // refresh the sheet's star
+  if (CUR === sym) openSymbol(sym);      // refresh the sheet's star
 }
 
 function renderWatchlist() {
@@ -730,16 +645,19 @@ function renderWatchlist() {
   if (c) c.textContent = list.length ? list.length + ' מניות' : '';
   if (!list.length) {
     box.innerHTML = '<div class="msg">אין מניות במעקב. הוסף כאן, או מכוכב ' +
-      'בראש הניתוח של כל מניה.</div>';
+      'מכרטיס המניה.</div>';
     return;
   }
   box.innerHTML = list.map(function (sym) {
     var row = SNAP_BY_SYM[sym];
     var t = (row && row.t) || {};
     var price = ALERT_PRICES[sym] != null ? ALERT_PRICES[sym] : t.price;
-    var sc = row && row.sc ? row.sc.total : null;
+    /* Was the fundamental score. RSI replaces it: it is the number the swing
+       card is built around, it exists for every row that has price history,
+       and both of its ends are the signal rather than just the top. */
+    var rsi = (row && row.t && row.t.rsi != null) ? Math.round(row.t.rsi) : null;
     return '<div class="wl">' +
-      '<button class="wl-id" onclick="analyze(\'' + esc(sym) + '\')">' +
+      '<button class="wl-id" onclick="openSymbol(\'' + esc(sym) + '\')">' +
         '<span class="sym">' + esc(sym) + '</span>' +
         '<span class="nm">' + esc((row && row.n) || '') + '</span>' +
       '</button>' +
@@ -747,151 +665,12 @@ function renderWatchlist() {
         '<span class="pr">' + (price == null ? '…' : money(price)) + '</span>' +
         '<span class="d ' + cls(t.chg1d) + '">' + pct(t.chg1d, 1) + '</span>' +
       '</span>' +
-      '<span class="wl-sc" style="color:' + scoreColor(sc) + '">' +
-        (sc == null ? '—' : sc) + '</span>' +
+      '<span class="wl-sc" style="color:' + rsiColor(rsi) + '">' +
+        (rsi == null ? '—' : rsi) + '</span>' +
       '<button class="tr-x" onclick="removeWatch(\'' + esc(sym) +
         '\')" aria-label="הסר">✕</button>' +
       '</div>';
   }).join('');
-}
-
-/* ============================================================== compare ==
- * The snapshot already holds every number here; the only thing missing was
- * seeing two of them at once. */
-var CMP_ROWS = [
-  ['ציון', function (r) { return r.sc && r.sc.total; }, 0, 'score'],
-  ['מחיר', function (r) { return r.t && r.t.price; }, 2, 'money'],
-  ['שווי שוק', function (r) { return r.mcap; }, 0, 'big'],
-  ['מכפיל רווח', function (r) { return r.pe; }, 1, 'hi-lo'],
-  ['מכפיל מכירות', function (r) { return r.ps; }, 1, 'hi-lo'],
-  ['צמיחת הכנסות %', function (r) { return r.f && r.f.revGrowth; }, 1, 'lo-hi'],
-  ['מרג׳ין נקי %', function (r) { return r.f && r.f.netMargin; }, 1, 'lo-hi'],
-  ['תשואה על ההון %', function (r) { return r.f && r.f.roe; }, 1, 'lo-hi'],
-  ['חוב להון %', function (r) { return r.f && r.f.debtToEquity; }, 0, 'hi-lo'],
-  ['RSI', function (r) { return r.t && r.t.rsi; }, 0, 'none'],
-  ['מעל ממוצע 200 %', function (r) { return r.t && r.t.vma200; }, 1, 'lo-hi'],
-  ['תשואה 12ח %', function (r) { return r.t && r.t.chg12m; }, 1, 'lo-hi'],
-  ['תנודתיות ATR %', function (r) { return r.t && r.t.atrPct; }, 1, 'hi-lo']
-];
-
-function compareList() { return store.get(LS.compare, []); }
-
-function addCompare(sym) {
-  var el = $('#c-sym');
-  sym = (sym || (el && el.value) || '').trim().toUpperCase();
-  if (!sym) return;
-  var list = compareList();
-  if (list.indexOf(sym) < 0) list.push(sym);
-  store.set(LS.compare, list.slice(0, 3));
-  if (el) el.value = '';
-  renderCompare();
-}
-
-function removeCompare(sym) {
-  store.set(LS.compare, compareList().filter(function (s) { return s !== sym; }));
-  renderCompare();
-}
-
-function renderCompare() {
-  var box = $('#compare');
-  if (!box) return;
-  var syms = compareList().filter(function (s) { return SNAP_BY_SYM[s]; });
-  if (!syms.length) {
-    box.innerHTML = '<div class="msg" style="margin-top:10px">הוסף שתיים או ' +
-      'שלוש מניות כדי לראות אותן זו מול זו.</div>';
-    return;
-  }
-  var rows = syms.map(function (s) { return SNAP_BY_SYM[s]; });
-
-  var head = '<div class="cmp-row head">' +
-    '<span class="cmp-lb"></span>' + syms.map(function (s) {
-      return '<span class="cmp-c"><button class="cmp-sym" onclick="analyze(\'' +
-        esc(s) + '\')">' + esc(s) + '</button>' +
-        '<button class="cmp-x" onclick="removeCompare(\'' + esc(s) +
-        '\')" aria-label="הסר">✕</button></span>';
-    }).join('') + '</div>';
-
-  var body = CMP_ROWS.map(function (def) {
-    var vals = rows.map(function (r) {
-      var v = def[1](r);
-      return (v == null || isNaN(v)) ? null : v;
-    });
-    var have = vals.filter(function (v) { return v != null; });
-    // Highlight the better side only where "better" has a direction.
-    var best = null;
-    if (have.length > 1 && def[3] === 'lo-hi') best = Math.max.apply(null, have);
-    if (have.length > 1 && def[3] === 'hi-lo') best = Math.min.apply(null, have);
-    if (have.length > 1 && def[3] === 'score') best = Math.max.apply(null, have);
-
-    return '<div class="cmp-row">' +
-      '<span class="cmp-lb">' + def[0] + '</span>' +
-      vals.map(function (v) {
-        var txt = v == null ? '—'
-          : def[3] === 'big' ? big(v)
-          : def[3] === 'money' ? money(v)
-          : num(v, def[2]);
-        var win = best != null && v === best;
-        return '<span class="cmp-c' + (win ? ' win' : '') + '">' + txt + '</span>';
-      }).join('') + '</div>';
-  }).join('');
-
-  box.innerHTML = '<div class="cmp" style="--cmp-n:' + syms.length + '">' +
-    head + body + '</div>';
-}
-
-/* --------------------------------------------------- relative strength -- */
-/* Median return per sector, from the snapshot. Cached because the analysis
-   sheet asks for it on every render and it is a full pass over 500 rows. */
-var SECTOR_MED = null;
-
-function sectorMedians() {
-  if (SECTOR_MED) return SECTOR_MED;
-  SECTOR_MED = {};
-  if (!SNAP) return SECTOR_MED;
-  var by = {};
-  SNAP.rows.forEach(function (r) {
-    if (!r.sec || !r.t) return;
-    var b = (by[r.sec] = by[r.sec] || { m: [], y: [] });
-    if (r.t.chg1m != null) b.m.push(r.t.chg1m);
-    if (r.t.chg12m != null) b.y.push(r.t.chg12m);
-  });
-  var med = function (xs) {
-    if (!xs.length) return null;
-    var a = xs.slice().sort(function (x, y) { return x - y; });
-    var i = Math.floor(a.length / 2);
-    return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2;
-  };
-  Object.keys(by).forEach(function (k) {
-    SECTOR_MED[k] = { m: med(by[k].m), y: med(by[k].y), n: by[k].m.length };
-  });
-  return SECTOR_MED;
-}
-
-/* A stock up 8% in a sector up 10% is lagging, not winning. */
-function renderRelStrength(row) {
-  if (!row || !row.sec || !row.t) return '';
-  var med = sectorMedians()[row.sec];
-  if (!med || med.n < 5) return '';
-
-  var line = function (label, v, m) {
-    if (v == null || m == null) return '';
-    var d = v - m;
-    return '<div class="mrow" style="grid-template-columns:1fr auto">' +
-      '<span class="lb">' + label + '</span>' +
-      '<span class="vl ' + cls(d) + '">' + (d > 0 ? '+' : '') + num(d, 1) +
-      '%</span></div>';
-  };
-  var body = line('חודש מול הסקטור', row.t.chg1m, med.m) +
-             line('שנה מול הסקטור', row.t.chg12m, med.y);
-  if (!body) return '';
-
-  return '<div class="card">' +
-    '<div class="card-h"><span>חוזק יחסי</span>' +
-      '<span class="sub">' + esc(row.sec) + ' · ' + med.n + ' מניות</span></div>' +
-    '<div class="mtable">' + body + '</div>' +
-    '<div class="score-note" style="margin-top:9px">כמה המניה מעל או מתחת ' +
-      'לחציון הסקטור שלה. עלייה של 8% בסקטור שעלה 10% היא פיגור, לא הצלחה.' +
-      '</div></div>';
 }
 
 /* -------------------------------------------------------- analysis page */
@@ -907,77 +686,67 @@ function runSheetIntro(animate) {
   var sh = $('.modal-sheet');
   if (sh) sh.classList.toggle('quiet', !animate);
   if (!body) return;
-
+  /* The score ring and its counting number were the other half of this: both
+     belonged to the fundamental score, which the sheet no longer shows. The
+     metric bars are all that is left to reveal. */
   paintBars(body, animate);
-
-  var ring = body.querySelector('.score-ring circle[data-dash]');
-  if (ring) {
-    var d = ring.getAttribute('data-dash');
-    if (!animate || reduced()) ring.setAttribute('stroke-dasharray', d);
-    else requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        ring.setAttribute('stroke-dasharray', d);
-      });
-    });
-  }
-
-  var val = body.querySelector('.score-ring .val[data-to]');
-  if (val) {
-    var to = parseFloat(val.getAttribute('data-to'));
-    if (animate) animateCount(val, to, 850);
-    else if (!isNaN(to)) val.textContent = Math.round(to);
-  }
 }
 
-function analyze(sym) {
+/* Opens the symbol card: the swing view of one stock.
+ *
+ * Deliberately not an analysis screen. There are no scores, no multiples, no
+ * filings and no analyst targets - that material answered "is this a good
+ * company", which is a different question from "where is my stop and how far
+ * is price from the levels that matter". What is left is what a swing is
+ * actually read against: the live price, the moving averages and the 52-week
+ * extremes with the distance to each, volatility, and the next report date. */
+function openSymbol(sym) {
   sym = (sym || '').trim().toUpperCase();
   if (!sym) return;
   CUR = sym;
   SHEET_FRESH = true;
   haptic(8);
-  pushRecent(sym);
-  renderRecent();
-  $('#results').innerHTML = '';
-  $('#q').blur();
   openSheet();
   $('.modal-sheet').scrollTop = 0;
 
   var row = SNAP_BY_SYM[sym] || null;
-  renderAnalysis(sym, row, null, null);
+  renderSymbolCard(sym, row, null);
 
   liveQuote(sym).then(function (q) {
-    if (CUR === sym) renderAnalysis(sym, row, q, undefined);
+    if (CUR === sym) renderSymbolCard(sym, row, q);
   }).catch(function () {});
-
 }
 
-var LIVE = { q: null, t: null };
+var LIVE = { q: null };
 
-function renderAnalysis(sym, row, quote, targets) {
+function renderSymbolCard(sym, row, quote) {
   if (quote !== undefined) LIVE.q = quote;
-  if (quote === null) LIVE = { q: null, t: null };
+  if (quote === null) LIVE = { q: null };
 
   var q = LIVE.q;
-  var tg = (row && row.an) || null;
-  var f = (row && row.f) || {};
   var t = (row && row.t) || {};
-  var sc = (row && row.sc) || {};
-  var price = (q && q.price != null) ? q.price : t.price;
-  // Yahoo's name is richer when present; the snapshot's SEC name always is.
+  /* The same ladder every other price in the app uses: a live quote if one
+     has landed, then the runner's file, then last night's close. Reading
+     t.price straight off the snapshot here put a stale number in the header
+     while the swing card directly below it showed today's. */
+  var price = (q && q.price != null) ? q.price
+            : (ALERT_PRICES[sym] != null ? ALERT_PRICES[sym] : t.price);
+  // The live source's name is richer when present; the snapshot's always is.
   var name = (q && q.name) || (row && row.n) || '';
-
-  var html = '';
-
-  /* ---- header ---- */
   var chgPct = q ? q.chgPct : t.chg1d;
-  html += '<div class="card">' +
+
+  /* An open position on this symbol is the reason the card is usually being
+     opened at all, so its levels lead rather than hiding behind a tab. */
+  var pos = null;
+  openTrades().forEach(function (tr) { if (tr.s === sym) pos = tr; });
+
+  var html = '<div class="card">' +
     '<div class="q-head">' +
       '<div style="display:flex;align-items:flex-start;gap:10px">' +
         '<div style="flex:1;min-width:0">' +
           '<div class="q-name">' + esc(sym) + '</div>' +
-          '<div class="q-sub">' + (name ? esc(name) + ' · ' : '') +
-            ((row && row.i && row.i.length) ? row.i.map(idxLabel).join(' · ')
-                                            : 'מחוץ למדדים הנסרקים') + '</div>' +
+          '<div class="q-sub">' + (name ? esc(name) : '—') +
+            (row && row.sec ? ' · ' + esc(row.sec) : '') + '</div>' +
         '</div>' +
         '<button class="icon-btn star' + (inWatchlist(sym) ? ' on' : '') +
           '" onclick="toggleWatch(\'' + esc(sym) + '\')" aria-label="מעקב">' +
@@ -992,62 +761,60 @@ function renderAnalysis(sym, row, quote, targets) {
         (price == null ? '<span class="skel" style="width:120px;height:30px"></span>'
                        : money(price)) + '</div>' +
       '<div class="q-chg ' + cls(chgPct) + '">' + pct(chgPct) + '</div>' +
-      '<div class="q-meta">' +
-        '<div class="d"><span class="lb">שווי שוק</span>' +
-          '<span class="vl">' + big(row && row.mcap) + '</span></div>' +
-        '<div class="d"><span class="lb">מכפיל רווח</span>' +
-          '<span class="vl">' + (row && row.pe ? num(row.pe, 1) : '—') + '</span></div>' +
-        '<div class="d"><span class="lb">תשואה 12ח</span>' +
-          '<span class="vl ' + cls(t.chg12m) + '">' + pct(t.chg12m, 1) + '</span></div>' +
-      '</div>' +
       earningsLine(row && row.er) +
     '</div></div>';
 
-  if (!row) {
-    html += '<div class="card"><div class="msg">' + esc(sym) +
-      ' אינה במדדים הנסרקים (S&P 500 / נאסד״ק 100), ולכן אין לה ניתוח יסוד. ' +
-      'המחיר החי מוצג למעלה.</div></div>';
-    $('#sheetBody').innerHTML = html;
-    runSheetIntro(SHEET_FRESH);
-    SHEET_FRESH = false;
-    return;
-  }
+  if (pos) html += '<div class="card">' +
+    '<div class="card-h"><span>הסוונג שלך</span>' +
+      '<span class="sub">' + esc(pos.tag || 'פתוח') + '</span></div>' +
+    tradeCardHtml(pos) + '</div>';
 
-  /* ---- score ---- */
-  html += renderScoreCard(sc);
-
-  /* ---- valuation ---- */
-  html += renderValuation(row, price, tg);
-
-  /* ---- key levels ---- */
   html += renderLevels(t, price);
-
-  /* ---- fundamentals ---- */
-  html += renderFundamentals(row);
-
-  /* ---- technicals ---- */
-  html += renderTechnicals(t, price);
-
-  /* ---- relative strength vs the sector ---- */
-  html += renderRelStrength(row);
-
-  /* ---- analyst forecast ---- */
-  html += renderForecast(tg, price);
-
-  /* ---- alert shortcut ---- */
+  html += renderSwingStats(t);
   html += renderAlertBox(sym, price);
 
-  html += '<div class="disc">הציונים והשווי ההוגן הם חישוב היוריסטי מתוך ' +
-    'דוחות שהוגשו ל-SEC ומחירי שוק. מידע בלבד, לא ייעוץ השקעות.</div>';
-
-  if (SNAP && SNAP.generated) {
-    html += '<div class="stamp">נתוני יסוד מעודכנים ל־' +
+  if (!row) {
+    html += '<div class="card"><div class="msg">אין רמות שמורות ל־' + esc(sym) +
+      '. המחיר החי מוצג למעלה, ואפשר להגדיר עליה התראה. הוסף אותה למעקב ' +
+      'והרמות יגיעו בסריקה הבאה.</div></div>';
+  } else if (SNAP && SNAP.generated) {
+    html += '<div class="stamp">רמות מעודכנות ל־' +
       esc(SNAP.generated.slice(0, 10)) + '</div>';
   }
 
   $('#sheetBody').innerHTML = html;
   runSheetIntro(SHEET_FRESH);
   SHEET_FRESH = false;
+}
+
+/* The handful of numbers a swing is sized and timed by, and nothing else.
+   RSI says whether the move is stretched, ATR says how wide a stop has to be
+   to survive a normal day, and the distances to the moving averages say where
+   the trend currently sits. */
+function renderSwingStats(t) {
+  if (!t.price) return '';
+  var rows = '';
+  rows += metricRow('RSI (14)', t.rsi, '', 20, 80, 0);
+  rows += metricRow('תנודתיות (ATR)', t.atrPct, '%', 8, 1, 1);
+  rows += metricRow('מרחק משיא 52ש׳', t.from52High, '%', -60, 0, 1);
+  rows += metricRow('מעל ממוצע 50', t.vma50, '%', -20, 20, 1);
+  rows += metricRow('מעל ממוצע 150', t.vma150, '%', -30, 40, 1);
+  rows += metricRow('מעל ממוצע 200', t.vma200, '%', -30, 40, 1);
+
+  var perf = [['חודש', t.chg1m], ['3 חודשים', t.chg3m],
+              ['6 חודשים', t.chg6m], ['שנה', t.chg12m]];
+
+  return '<div class="card">' +
+    '<div class="card-h"><span>מצב המניה</span>' +
+      '<span class="sub">' + (t.atr ? 'ATR ' + money(t.atr) : '') + '</span></div>' +
+    '<div class="mtable">' + rows + '</div>' +
+    '<div class="mtable" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">' +
+      perf.map(function (p) {
+        return '<div class="mrow" style="grid-template-columns:1fr auto">' +
+          '<span class="lb">' + p[0] + '</span>' +
+          '<span class="vl ' + cls(p[1]) + '">' + pct(p[1], 1) + '</span></div>';
+      }).join('') +
+    '</div></div>';
 }
 
 /* Next scheduled report. Nasdaq gives a date and, usually, the consensus EPS
@@ -1086,157 +853,7 @@ function earningsLine(er) {
     '</div>';
 }
 
-function renderScoreCard(sc) {
-  var total = sc.total;
-  var C = 2 * Math.PI * 32;
-  var frac = total == null ? 0 : total / 100;
-  var col = scoreColor(total);
 
-  var parts = [
-    ['תמחור', sc.value], ['צמיחה', sc.growth], ['רווחיות', sc.profit],
-    ['איתנות', sc.health], ['מומנטום', sc.momentum]
-  ];
-
-  return '<div class="card">' +
-    '<div class="card-h"><span>ציון כולל</span><span class="sub mono">0–100</span></div>' +
-    '<div class="score-top">' +
-      '<div class="score-ring">' +
-        '<svg width="74" height="74">' +
-          '<circle cx="37" cy="37" r="32" fill="none" stroke="var(--surface-2)" stroke-width="7"/>' +
-          '<circle cx="37" cy="37" r="32" fill="none" stroke="' + col + '" stroke-width="7"' +
-            ' stroke-linecap="round" stroke-dasharray="0 ' + C + '"' +
-            ' data-dash="' + (C * frac) + ' ' + C + '"/>' +
-        '</svg>' +
-        '<div class="val" style="color:' + col + '"' +
-          (total == null ? '' : ' data-to="' + total + '"') + '>' +
-          (total == null ? '—' : total) + '</div>' +
-      '</div>' +
-      '<div><div class="score-verdict" style="color:' + col + '">' +
-        scoreVerdict(total) + '</div>' +
-        '<div class="score-note">משוקלל מחמישה ממדים. כל אחד מחושב ' +
-        'מהדוחות ומהמחיר, ומוצג במלואו למטה.</div></div>' +
-    '</div>' +
-    '<div class="bars">' + parts.map(function (p) {
-      var v = p[1];
-      return '<div class="bar-row">' +
-        '<span class="lb">' + p[0] + '</span>' +
-        '<span class="bar-track"><i class="bar-fill" data-w="' +
-          (v == null ? 0 : v) + '" style="width:0;background:' +
-          scoreColor(v) + '"></i></span>' +
-        '<span class="vl" style="color:' + scoreColor(v) + '">' +
-          (v == null ? '—' : v) + '</span></div>';
-    }).join('') + '</div></div>';
-}
-
-/* Fair value blends three independent anchors so no single one dominates:
-   analyst consensus, the company's own earnings power, and its book value. */
-function renderValuation(row, price, tg) {
-  var f = row.f || {};
-  var anchors = [];
-
-  if (tg && tg.mean) anchors.push({ k: 'יעד אנליסטים', v: tg.mean });
-
-  if (f.epsTTM && f.epsTTM > 0) {
-    // A market-typical multiple, nudged by the company's growth rate.
-    var g = f.epsGrowth != null ? Math.max(-10, Math.min(35, f.epsGrowth)) : 5;
-    var fairPE = 15 + g * 0.5;
-    anchors.push({ k: 'לפי רווחיות', v: f.epsTTM * fairPE });
-  }
-  if (f.fcf && f.fcf > 0 && f.shares) {
-    var fcfPS = f.fcf / f.shares;
-    var gf = f.revGrowth != null ? Math.max(-5, Math.min(25, f.revGrowth)) : 4;
-    anchors.push({ k: 'לפי תזרים', v: fcfPS * (16 + gf * 0.4) });
-  }
-
-  if (!anchors.length || price == null) {
-    return '<div class="card">' +
-      '<div class="card-h"><span>תמחור לפי מודל</span></div>' +
-      '<div class="msg">אין מספיק נתונים לחישוב שווי הוגן.</div></div>';
-  }
-
-  /* Anchors can disagree enormously - a company in a heavy capex cycle earns
-     well but generates almost no free cash, so the earnings and cash anchors
-     can sit 30x apart. Averaging those produces a confident-looking number
-     that means nothing, so use the median, drop anchors far away from it, and
-     say plainly when what is left still does not agree. */
-  var median = function (xs) {
-    var s = xs.slice().sort(function (a, b) { return a - b; });
-    var m = Math.floor(s.length / 2);
-    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-  };
-
-  var med0 = median(anchors.map(function (a) { return a.v; }));
-  anchors.forEach(function (a) {
-    a.out = a.v > med0 * 3 || a.v < med0 / 3;
-  });
-  var kept = anchors.filter(function (a) { return !a.out; });
-  if (!kept.length) kept = anchors.slice();
-
-  var vals = kept.map(function (a) { return a.v; })
-                 .sort(function (a, b) { return a - b; });
-  var lo = vals[0], hi = vals[vals.length - 1];
-  var mid = median(vals);
-  var spread = lo > 0 ? hi / lo : Infinity;
-  /* One surviving anchor trivially agrees with itself. That is only good
-     enough when it was the only method available to begin with - if the others
-     were thrown out as outliers, the methods disagreed, and the survivor is
-     not evidence of a consensus. */
-  var agreed = spread <= 3 && (anchors.length === 1 || kept.length >= 2);
-  var gap = ((mid - price) / price) * 100;
-
-  // Place the current price on a scale spanning half to double fair value.
-  var sLo = mid * 0.5, sHi = mid * 1.5;
-  var posPrice = Math.max(2, Math.min(98, ((price - sLo) / (sHi - sLo)) * 100));
-  var posFair = Math.max(2, Math.min(98, ((mid - sLo) / (sHi - sLo)) * 100));
-
-  var verdict = gap > 25 ? 'זול משמעותית' : gap > 8 ? 'זול' :
-    gap > -8 ? 'קרוב לשווי הוגן' : gap > -25 ? 'יקר' : 'יקר משמעותית';
-  var vcol = gap > 8 ? 'var(--gain)' : gap > -8 ? 'var(--watch)' : 'var(--loss)';
-  if (!agreed) {
-    verdict = 'השיטות לא מסכימות';
-    vcol = 'var(--ink-2)';
-  }
-
-  return '<div class="card">' +
-    '<div class="card-h"><span>תמחור לפי מודל</span>' +
-      '<span class="sub">' + kept.length + ' מתוך ' + anchors.length +
-      ' עוגנים</span></div>' +
-    // Drawing a definite "fair value" marker would contradict the warning, so
-    // the gauge only appears when the methods actually converge.
-    (agreed ?
-      '<div class="val-gauge">' +
-        // The gradient runs cheap-to-expensive left-to-right in physical space,
-        // and CSS gradients ignore RTL, so these must be placed from the left.
-        '<div class="val-scale">' +
-          '<i class="val-mark" style="left:' + posFair + '%;background:var(--primary-500)" data-l="הוגן"></i>' +
-          '<i class="val-mark" style="left:' + posPrice + '%" data-l="מחיר"></i>' +
-        '</div>' +
-        '<div class="val-ends"><span>יקר</span><span>זול</span></div>' +
-      '</div>' : '') +
-    '<div class="val-verdict" style="color:' + vcol + '">' + verdict +
-      (agreed ? ' · ' + pct(gap, 0) : '') + '</div>' +
-    '<div class="val-range">' +
-      (agreed ? 'טווח ' + money(lo) + ' – ' + money(hi) + ' · אמצע ' + money(mid)
-              : 'ההערכות נעות בין ' +
-                money(Math.min.apply(null, anchors.map(function (a) { return a.v; }))) +
-                ' ל־' +
-                money(Math.max.apply(null, anchors.map(function (a) { return a.v; })))) +
-    '</div>' +
-    '<div class="mtable" style="margin-top:11px">' +
-      anchors.map(function (a) {
-        return '<div class="mrow" style="grid-template-columns:1fr auto">' +
-          '<span class="lb"' + (a.out ? ' style="opacity:.5"' : '') + '>' +
-            a.k + (a.out ? ' · חריג, לא נכלל' : '') + '</span>' +
-          '<span class="vl"' + (a.out ? ' style="opacity:.5"' : '') + '>' +
-            money(a.v) + '</span></div>';
-      }).join('') +
-    '</div>' +
-    (agreed ? '' : '<div class="score-note" style="margin-top:9px">' +
-      'שיטות ההערכה מגיעות לתוצאות רחוקות מדי זו מזו כדי לקבוע שווי הוגן. ' +
-      'זה קורה כשרווח חשבונאי ותזרים מזומנים חופשי מתפצלים — למשל בחברה ' +
-      'בעיצומן של השקעות הון כבדות.</div>') +
-    '</div>';
-}
 
 function renderLevels(t, price) {
   if (!t.hi52 || price == null) return '';
@@ -1269,27 +886,6 @@ function renderLevels(t, price) {
     }).join('') + '</div></div>';
 }
 
-/* Each fundamental gets a 0-100 bar so the reader can judge it at a glance
-   without knowing what a "good" gross margin is. */
-var FUND_ROWS = [
-  ['מכפיל רווח', 'pe', 'x', 45, 8, 1],
-  ['מכפיל מכירות', 'ps', 'x', 15, 1, 1],
-  ['מכפיל הון', 'pb', 'x', 12, 1, 1],
-  ['מכפיל תזרים', 'pfcf', 'x', 40, 8, 1]
-];
-var FUND_F_ROWS = [
-  ['מרג׳ין גולמי', 'grossMargin', '%', 10, 70, 1],
-  ['מרג׳ין תפעולי', 'opMargin', '%', 0, 35, 1],
-  ['מרג׳ין נקי', 'netMargin', '%', 0, 30, 1],
-  ['תשואה על ההון', 'roe', '%', 0, 35, 1],
-  ['תשואה על הנכסים', 'roa', '%', 0, 20, 1],
-  ['צמיחת הכנסות', 'revGrowth', '%', -10, 40, 1],
-  ['צמיחת רווח', 'niGrowth', '%', -20, 60, 1],
-  ['צמיחת רווח למניה', 'epsGrowth', '%', -20, 60, 1],
-  ['מרג׳ין תזרים חופשי', 'fcfMargin', '%', -5, 30, 1],
-  ['חוב להון', 'debtToEquity', '%', 200, 0, 0],
-  ['יחס שוטף', 'currentRatio', 'x', 0.6, 3, 2]
-];
 
 function bandPct(v, lo, hi) {
   if (v == null) return null;
@@ -1305,99 +901,11 @@ function metricRow(label, v, unit, lo, hi, dec) {
     '<span class="lb">' + label + '</span>' +
     '<span class="vl">' + txt + '</span>' +
     '<span class="mini"><i data-w="' + (s == null ? 0 : s) +
-      '" style="width:0;background:' + scoreColor(s) + '"></i></span></div>';
+      '" style="width:0;background:' + bandColor(s) + '"></i></span></div>';
 }
 
-function renderFundamentals(row) {
-  var f = row.f || {};
-  var out = '';
-  FUND_ROWS.forEach(function (r) {
-    out += metricRow(r[0], row[r[1]], r[2], r[3], r[4], r[5]);
-  });
-  FUND_F_ROWS.forEach(function (r) {
-    var v = f[r[1]];
-    if (v == null && r[1] === 'debtToEquity' && f.liabToEquity != null) {
-      out += metricRow('התחייבויות להון', f.liabToEquity, '%', 400, 0, 0);
-      return;
-    }
-    out += metricRow(r[0], v, r[2], r[3], r[4], r[5]);
-  });
 
-  var extra = '<div class="mtable" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">' +
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">הכנסות (12ח)</span>' +
-      '<span class="vl">' + big(f.revTTM) + '</span></div>' +
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">רווח נקי</span>' +
-      '<span class="vl">' + big(f.niTTM) + '</span></div>' +
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">תזרים חופשי</span>' +
-      '<span class="vl">' + big(f.fcf) + '</span></div>' +
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">רווח למניה</span>' +
-      '<span class="vl">' + (f.epsTTM != null ? num(f.epsTTM) : '—') + '</span></div>' +
-    '</div>';
 
-  return '<div class="card">' +
-    '<div class="card-h"><span>נתוני יסוד</span><span class="sub">מדוחות SEC</span></div>' +
-    '<div class="mtable">' + out + '</div>' + extra + '</div>';
-}
-
-function renderTechnicals(t, price) {
-  if (!t.price) return '';
-  var rows = '';
-  rows += metricRow('RSI (14)', t.rsi, '', 20, 80, 0);
-  rows += metricRow('מרחק משיא 52ש׳', t.from52High, '%', -60, 0, 1);
-  rows += metricRow('מעל ממוצע 50', t.vma50, '%', -20, 20, 1);
-  rows += metricRow('מעל ממוצע 150', t.vma150, '%', -30, 40, 1);
-  rows += metricRow('מעל ממוצע 200', t.vma200, '%', -30, 40, 1);
-  rows += metricRow('תנודתיות (ATR)', t.atrPct, '%', 8, 1, 1);
-
-  var perf = [['חודש', t.chg1m], ['3 חודשים', t.chg3m],
-              ['6 חודשים', t.chg6m], ['שנה', t.chg12m]];
-
-  return '<div class="card">' +
-    '<div class="card-h"><span>טכני</span><span class="sub">ללא גרפים</span></div>' +
-    '<div class="mtable">' + rows + '</div>' +
-    '<div class="mtable" style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">' +
-      perf.map(function (p) {
-        return '<div class="mrow" style="grid-template-columns:1fr auto">' +
-          '<span class="lb">' + p[0] + '</span>' +
-          '<span class="vl ' + cls(p[1]) + '">' + pct(p[1], 1) + '</span></div>';
-      }).join('') +
-    '</div></div>';
-}
-
-function renderForecast(tg, price) {
-  if (!tg || !tg.mean) {
-    return '<div class="card">' +
-      '<div class="card-h"><span>תחזית אנליסטים</span></div>' +
-      '<div class="msg">אין כיסוי אנליסטים למניה הזו במאגר.</div></div>';
-  }
-  var up = price ? ((tg.mean - price) / price) * 100 : null;
-  var total = (tg.buy || 0) + (tg.hold || 0) + (tg.sell || 0);
-  var bar = function (label, n, color) {
-    var w = total ? ((n || 0) / total) * 100 : 0;
-    return '<div class="bar-row"><span class="lb">' + label + '</span>' +
-      '<span class="bar-track"><i class="bar-fill" data-w="' + w.toFixed(1) +
-        '" style="width:0;background:' + color + '"></i></span>' +
-      '<span class="vl">' + (n || 0) + '</span></div>';
-  };
-  var earn = '';
-  return '<div class="card">' +
-    '<div class="card-h"><span>תחזית אנליסטים</span>' +
-      '<span class="sub">' + total + ' אנליסטים</span></div>' +
-    '<div class="mtable">' +
-      '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">יעד נמוך</span>' +
-        '<span class="vl">' + money(tg.lo) + '</span></div>' +
-      '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">יעד ממוצע</span>' +
-        '<span class="vl" style="color:var(--primary-500)">' + money(tg.mean) +
-        (up == null ? '' : ' (' + pct(up, 0) + ')') + '</span></div>' +
-      '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">יעד גבוה</span>' +
-        '<span class="vl">' + money(tg.hi) + '</span></div>' + earn +
-    '</div>' +
-    (total ? '<div class="bars" style="margin-top:11px">' +
-      bar('קנייה', tg.buy, 'var(--gain)') +
-      bar('החזקה', tg.hold, 'var(--watch)') +
-      bar('מכירה', tg.sell, 'var(--loss)') + '</div>' : '') +
-    '</div>';
-}
 
 function renderAlertBox(sym, price) {
   if (price == null) return '';
@@ -1503,7 +1011,7 @@ function renderAlerts() {
       '<div class="a-main">' +
         '<div class="a-top">' +
           '<span class="sym">' + esc(a.s) + '</span>' +
-          (owned ? '<span class="badge own">' + kind + ' עסקה</span>' : '') +
+          (owned ? '<span class="badge own">' + kind + ' סוונג</span>' : '') +
           (hit ? '<span class="badge">הופעלה</span>' : '') +
           '<span class="pr">' + (now == null ? '…' : money(now)) + '</span>' +
         '</div>' +
@@ -1512,7 +1020,7 @@ function renderAlerts() {
       '</div>' +
       (owned
         ? '<button class="x" onclick="goTab(\'trades\')" ' +
-          'aria-label="לעסקאות">›</button>'
+          'aria-label="לסוונגים">›</button>'
         : '<button class="x" onclick="removeAlert(' + i +
           ')" aria-label="מחק">✕</button>') +
       '</div>';
@@ -1719,7 +1227,7 @@ function onTradeInput() {
   }
   var s = suggestLevels(sym, entry);
   if (!s) {
-    note.textContent = SNAP_BY_SYM[sym] ? 'אין ATR' : 'לא במאגר';
+    note.textContent = SNAP_BY_SYM[sym] ? 'אין ATR' : 'אין רמות לסימבול';
   } else {
     note.textContent = 'ATR ' + money(s.atr);
     var st = $('#t-stop'), tg = $('#t-target');
@@ -1766,7 +1274,7 @@ function tradeGuard(sym, entry, stop, target) {
       var rr = (target - entry) / risk;
       if (rr < 1.5) {
         out.push(['bad', 'יחס סיכוי/סיכון ' + num(rr, 1) +
-          ':1 — נמוך מדי כדי להצדיק את העסקה']);
+          ':1 — נמוך מדי כדי להצדיק את הסוונג']);
       } else if (rr < 2) {
         out.push(['warn', 'יחס סיכוי/סיכון ' + num(rr, 1) + ':1 — גבולי']);
       }
@@ -1774,7 +1282,7 @@ function tradeGuard(sym, entry, stop, target) {
   }
 
   if (!row) {
-    out.push(['warn', sym + ' לא במאגר הנסרק — אין בדיקות טכניות']);
+    out.push(['warn', sym + ' — אין רמות שמורות, אז אין בדיקות טכניות']);
     return out;
   }
   var t = row.t || {};
@@ -1913,7 +1421,7 @@ function sellPart(id) {
 
   var left = openQty(t);
   if (!t.qty) {
-    alert('כדי למכור חלק צריך שתהיה כמות מניות בעסקה. ערוך אותה והוסף כמות.');
+    alert('כדי למכור חלק צריך שתהיה כמות מניות בסוונג. ערוך אותו והוסף כמות.');
     return;
   }
   if (left <= 0) return;
@@ -2158,7 +1666,7 @@ function tradeCardHtml(t) {
 
   return '<div class="trade">' +
     '<div class="tr-top">' +
-      '<button class="tr-sym" onclick="analyze(\'' + esc(t.s) + '\')">' +
+      '<button class="tr-sym" onclick="openSymbol(\'' + esc(t.s) + '\')">' +
         esc(t.s) + '</button>' +
       (t.tag ? '<span class="tr-tag">' + esc(t.tag) + '</span>' : '') +
       '<span class="tr-r ' + cls(pl) + '">' + dollars(pl) + '</span>' +
@@ -2208,7 +1716,7 @@ function tradeCardHtml(t) {
       (t.qty ? '<button class="btn ghost" onclick="sellPart(' + t.id +
         ')">מכור חלק</button>' : '') +
       '<button class="btn ghost" onclick="closeTrade(' + t.id +
-        ')">סגור עסקה</button>' +
+        ')">סגור סוונג</button>' +
     '</div>' +
     '</div>';
 }
@@ -2277,7 +1785,7 @@ function saveEdit(id) {
   var ceiling = price != null ? price : entry;
   if (stop >= ceiling) {
     err.textContent = price != null
-      ? 'הסטופ מעל המחיר הנוכחי — העסקה תיסגר מיד'
+      ? 'הסטופ מעל המחיר הנוכחי — הסוונג ייסגר מיד'
       : 'הסטופ חייב להיות מתחת לכניסה';
     err.style.color = 'var(--alert)';
     return;
@@ -2330,9 +1838,9 @@ function paintTrades() {
   if (hb) {
     hb.innerHTML = cards
       ? riskHtml + cards
-      : '<div class="msg">אין עסקאות פתוחות. ' +
+      : '<div class="msg">אין סוונגים פתוחים. ' +
         '<button class="chip" style="margin-top:8px" onclick="goTab(\'trades\')">' +
-        'פתח סטאפ</button></div>';
+        'פתח סוונג</button></div>';
   }
   // The stamp matters here: a frozen price is invisible without it, and this
   // card is the one you would act on.
@@ -2342,17 +1850,17 @@ function paintTrades() {
         { hour: '2-digit', minute: '2-digit' })
     : '';
   var hc = $('#homeTradeCount');
-  if (hc) hc.textContent = open.length ? open.length + ' פתוחות' + stamp : '';
+  if (hc) hc.textContent = open.length ? open.length + ' פתוחים' + stamp : '';
 
   var tb = $('#tradesList');
   if (tb) {
     tb.innerHTML = cards
       ? riskHtml + cards
-      : '<div class="msg">אין עסקאות פתוחות. הזן סימבול ומחיר כניסה למעלה — ' +
-        'הסטופ והיעד יוצעו לפי ATR.</div>';
+      : '<div class="msg">אין סוונגים פתוחים. הזן סימבול ומחיר כניסה בטופס ' +
+        'למטה — הסטופ והיעד יוצעו לפי ATR.</div>';
   }
   var tc = $('#tradeCount');
-  if (tc) tc.textContent = open.length ? open.length + ' פתוחות' + stamp : '';
+  if (tc) tc.textContent = open.length ? open.length + ' פתוחים' + stamp : '';
 }
 
 /* The home screen: indices and the trades you are in, nothing else. */
@@ -2380,7 +1888,7 @@ function renderJournal() {
   var box = $('#journalList');
   var stat = $('#journalStat');
   if (!done.length) {
-    box.innerHTML = '<div class="msg">עסקאות שתסגור יופיעו כאן, עם התוצאה ' +
+    box.innerHTML = '<div class="msg">סוונגים שתסגור יופיעו כאן, עם התוצאה ' +
       'ב־R.</div>';
     if (stat) stat.textContent = '';
     return;
@@ -2428,13 +1936,13 @@ function renderJournal() {
     var sum = moneyByTag[k] || 0;
     return '<div class="tstat">' +
       '<span class="tk-name">' + esc(k) + '</span>' +
-      '<span class="tk-n">' + rs2.length + ' עסקאות · ' +
+      '<span class="tk-n">' + rs2.length + ' סוונגים · ' +
         Math.round((w / rs2.length) * 100) + '% מוצלחות</span>' +
       '<span class="tk-r ' + cls(sum) + '">' +
         (sum > 0 ? '+' : sum < 0 ? '−' : '') + money(Math.abs(sum)) + '</span>' +
       '</div>';
   }).join('') + '<div class="score-note" style="margin-top:7px">סך הרווח או ' +
-    'ההפסד לפי סוג סטאפ. אחרי כמה עשרות עסקאות זה מראה איזה סטאפ באמת ' +
+    'ההפסד לפי סוג הסטאפ. אחרי כמה עשרות סוונגים זה מראה איזה סטאפ באמת ' +
     'מרוויח לך כסף.</div></div>' : '';
 
   box.innerHTML = tagHtml + done.slice(0, 30).map(function (t) {
@@ -2454,248 +1962,6 @@ function renderJournal() {
   }).join('');
 }
 
-/* -------------------------------------------------------------- screener */
-/* Technical only, and now yes/no only.
- *
- * Two redesigns landed here. The first replaced five fundamental ranges
- * (P/E, margins, ROE, debt, revenue growth) with technical ones, because
- * someone who reads charts and does their analysis in TradingView never
- * touches a P/E filter. The second went further: even the technical ranges
- * are gone. "RSI between 40 and 60" is not how anyone starts a scan - "is it
- * overbought" is. Every condition here is a chip, on or off, and a screen is
- * just the set of chips that are lit.
- *
- * The fundamentals, and the sector labels, are still computed nightly and
- * still feed the analysis sheet, the sector-strength card and the
- * score-change digest. Neither appears on this screen any more.
- */
-var LIQUID_MIN_SHARES = 1e6;    // a day's volume below this is hard to trade
-var CAP_SPLIT = 10e9;           // the usual large-cap line
-
-var CONDS = [
-  ['ma150up', 'מעל MA150', function (r) { return r.t.vma150 > 0; }],
-  ['ma150dn', 'מתחת MA150', function (r) { return r.t.vma150 < 0; }],
-  ['ma200up', 'מעל MA200', function (r) { return r.t.vma200 > 0; }],
-  ['ma200dn', 'מתחת MA200', function (r) { return r.t.vma200 < 0; }],
-  ['golden', 'גולדן קרוס', function (r) {
-    return r.t.cross150 === 'golden' || r.t.cross200 === 'golden'; }],
-  ['death', 'דד קרוס', function (r) {
-    return r.t.cross150 === 'death' || r.t.cross200 === 'death'; }],
-  /* Two different questions about volume, kept separate on purpose: most
-     days sit a little above or below their own average, which is normal and
-     worth almost nothing; a spike is the rare day someone actually noticed
-     the stock. Collapsing them into one chip would hide whichever half a
-     single threshold did not cover. */
-  ['volabove', 'נפח מעל הממוצע', function (r) { return r.t.volRatio > 1; }],
-  ['volbelow', 'נפח מתחת לממוצע', function (r) { return r.t.volRatio < 1; }],
-  ['volspike', 'נפח חריג (×2)', function (r) { return r.t.volRatio >= 2; }],
-  ['rsiOB', 'RSI קנוי־יתר (70+)', function (r) { return r.t.rsi >= 70; }],
-  ['rsiOS', 'RSI מכור־יתר (30-)', function (r) { return r.t.rsi <= 30; }],
-  ['near52hi', 'קרוב לשיא 52ש׳', function (r) { return r.t.from52High >= -5; }],
-  ['near52lo', 'קרוב לשפל 52ש׳', function (r) { return r.t.from52Low <= 5; }],
-  ['liquid', 'נזיל למסחר', function (r) {
-    return r.t.avgVol >= LIQUID_MIN_SHARES; }],
-  ['capBig', 'שווי שוק גדול (10B+)', function (r) {
-    return r.mcap >= CAP_SPLIT; }],
-  ['capSmall', 'שווי שוק קטן', function (r) {
-    return r.mcap != null && r.mcap < CAP_SPLIT; }]
-];
-
-function renderCondChips() {
-  var box = $('#condChips');
-  if (!box) return;
-  var on = store.get(LS.conds, []);
-  box.innerHTML = CONDS.map(function (c) {
-    return '<button class="chip ' + (on.indexOf(c[0]) >= 0 ? 'on' : '') +
-      '" onclick="toggleCond(\'' + c[0] + '\')">' + c[1] + '</button>';
-  }).join('');
-}
-
-/* A chip that is on is a condition that must hold. Two contradictory ones
-   (above and below the same average) simply match nothing, which is a truer
-   answer than quietly dropping one of them. */
-function toggleCond(k) {
-  var on = store.get(LS.conds, []);
-  var i = on.indexOf(k);
-  if (i >= 0) on.splice(i, 1); else on.push(k);
-  store.set(LS.conds, on);
-  renderCondChips();
-  haptic(6);
-}
-
-function renderFilters() {
-  renderScreens();
-  renderCondChips();
-
-  /* Built from what the snapshot actually contains, so an index that failed
-     to scrape never shows up as a filter matching nothing. */
-  var counts = availableIndices();
-  var keys = Object.keys(counts);
-  if (!keys.length) {
-    $('#idxChips').innerHTML = '<span class="score-note">אין נתוני מדדים.</span>';
-    return;
-  }
-  var idx = store.get(LS.idx, keys).filter(function (k) {
-    return keys.indexOf(k) >= 0;
-  });
-  if (!idx.length) idx = keys.slice();
-  $('#idxChips').innerHTML = keys.map(function (k) {
-    return '<button class="chip ' + (idx.indexOf(k) >= 0 ? 'on' : '') +
-      '" onclick="toggleIdx(\'' + k + '\')">' + idxLabel(k) +
-      ' <span style="opacity:.6">· ' + counts[k] + '</span></button>';
-  }).join('');
-}
-
-function availableIndices() {
-  var counts = {};
-  if (!SNAP) return counts;
-  SNAP.rows.forEach(function (r) {
-    (r.i || []).forEach(function (k) { counts[k] = (counts[k] || 0) + 1; });
-  });
-  return counts;
-}
-
-function toggleIdx(k) {
-  var keys = Object.keys(availableIndices());
-  var idx = store.get(LS.idx, keys);
-  var i = idx.indexOf(k);
-  if (i >= 0) idx.splice(i, 1); else idx.push(k);
-  if (!idx.length) idx = keys.slice();
-  store.set(LS.idx, idx);
-  renderFilters();
-}
-
-function resetFilters() {
-  store.set(LS.idx, Object.keys(availableIndices()));
-  store.set(LS.conds, []);
-  renderFilters();
-  $('#screenResults').innerHTML = '<div class="msg">בחר תנאים ולחץ סרוק.</div>';
-}
-
-/* -------------------------------------------------------- saved screens */
-function savedScreens() { return store.get(LS.screens, []); }
-
-function renderScreens() {
-  var box = $('#savedScreens');
-  if (!box) return;
-  var list = savedScreens();
-  if (!list.length) {
-    box.innerHTML = '<span class="score-note">אין סינונים שמורים. בחר ' +
-      'תנאים ולחץ שמור.</span>';
-    return;
-  }
-  box.innerHTML = '<div class="chips">' + list.map(function (sv, i) {
-    return '<span class="chip saved">' +
-      '<button onclick="loadScreen(' + i + ')">' + esc(sv.name) + '</button>' +
-      '<button class="del" onclick="deleteScreen(' + i + ')" ' +
-        'aria-label="מחק ' + esc(sv.name) + '">✕</button></span>';
-  }).join('') + '</div>';
-}
-
-function saveScreen() {
-  var conds = store.get(LS.conds, []);
-  if (!conds.length) {
-    $('#screenCount').textContent = 'אין מה לשמור — בחר תנאי אחד לפחות';
-    return;
-  }
-  var name = (prompt('שם לסינון:') || '').trim();
-  if (!name) return;
-  var list = savedScreens();
-  var entry = { name: name, i: store.get(LS.idx, []), c: conds };
-  var at = -1;
-  for (var i = 0; i < list.length; i++) if (list[i].name === name) at = i;
-  if (at >= 0) list[at] = entry; else list.push(entry);
-  store.set(LS.screens, list.slice(0, 12));
-  renderScreens();
-}
-
-function loadScreen(i) {
-  var sv = savedScreens()[i];
-  if (!sv) return;
-  if (sv.i && sv.i.length) store.set(LS.idx, sv.i);
-  store.set(LS.conds, sv.c || []);
-  renderFilters();
-  runScreen();
-}
-
-function deleteScreen(i) {
-  var list = savedScreens();
-  list.splice(i, 1);
-  store.set(LS.screens, list);
-  renderScreens();
-}
-
-function runScreen() {
-  var box = $('#screenResults');
-  if (!SNAP) { box.innerHTML = '<div class="msg">הנתונים עדיין נטענים…</div>'; return; }
-
-  var idxKeys = Object.keys(availableIndices());
-  var idx = store.get(LS.idx, idxKeys).filter(function (k) {
-    return idxKeys.indexOf(k) >= 0;
-  });
-  if (!idx.length) idx = idxKeys;
-
-  var conds = store.get(LS.conds, []).map(function (k) {
-    for (var i = 0; i < CONDS.length; i++) if (CONDS[i][0] === k) return CONDS[i][2];
-    return null;
-  }).filter(Boolean);
-
-  var hits = SNAP.rows.filter(function (r) {
-    var inIdx = (r.i || []).some(function (m) { return idx.indexOf(m) >= 0; });
-    if (!inIdx) return false;
-    if (!r.t) return false;
-    for (var c = 0; c < conds.length; c++) if (!conds[c](r)) return false;
-    return true;
-  });
-
-  /* Deliberately unsorted. The old default ranked by a score that is mostly
-     fundamental, which quietly argued with the technical conditions above it.
-     Snapshot order is alphabetical by symbol - stable, and it does not
-     pretend one match is better than another. */
-
-  if (!hits.length) {
-    box.innerHTML = '<div class="card-h"><span>תוצאות</span></div>' +
-      '<div class="msg">אף מניה לא עברה את הסינון. נסה פחות תנאים.</div>';
-    return;
-  }
-
-  var shown = hits.slice(0, 60);
-  box.innerHTML = '<div class="card-h"><span>תוצאות</span>' +
-    '<span class="sub">' + hits.length + ' מניות' +
-    (hits.length > shown.length ? ' · מוצגות ' + shown.length : '') + '</span></div>' +
-    shown.map(function (r, n) {
-      var t = r.t || {};
-      /* RSI in the badge rather than the fundamental score: it is the one
-         number this screen is actually built around, and unlike the score it
-         exists for every row, including the thousands with no filings. */
-      var rsi = t.rsi == null ? null : Math.round(t.rsi);
-      // Capped so a 60-row result set does not trail in for four seconds.
-      var delay = Math.min(n, 14) * 28;
-      var marks = [];
-      if (t.cross150 === 'golden' || t.cross200 === 'golden') marks.push('גולדן');
-      if (t.cross150 === 'death' || t.cross200 === 'death') marks.push('דד');
-      if (t.volRatio >= 2) marks.push('נפח ×' + num(t.volRatio, 1));
-      return '<button class="hit" style="animation-delay:' + delay +
-        'ms" onclick="analyze(\'' + r.s + '\')">' +
-        '<span class="hit-score" style="background:' + rsiColor(rsi) +
-          '22;color:' + rsiColor(rsi) + '">' +
-          (rsi == null ? '—' : rsi) + '</span>' +
-        '<span class="hit-id">' +
-          '<span class="sym">' + r.s + '</span>' +
-          '<span class="nm">' + esc(r.n || '') + '</span>' +
-          '<span class="mini">' +
-            (marks.length ? marks.join(' · ') + ' · ' : '') +
-            'MA200 ' + pct(t.vma200, 0) + '</span>' +
-        '</span>' +
-        '<span class="hit-px">' +
-          '<span class="pr">' + money(t.price) + '</span>' +
-          '<span class="d ' + cls(t.chg12m) + '">' + pct(t.chg12m, 0) +
-            ' שנה</span>' +
-        '</span></button>';
-    }).join('');
-}
-
-/* ------------------------------------------------------------------ home */
 /* Where these numbers come from, after measuring rather than assuming:
 
    - Yahoo sets no CORS headers, so the page can only reach it through public
@@ -3012,132 +2278,10 @@ function paintMktState() {
    How many of the ~500 companies are above their own moving averages says more
    about the market's health than the index level does, because a handful of
    very large companies can carry an index while most of it falls. Costs
-   nothing: every input is already in the snapshot. */
-function renderBreadth() {
-  var el = $('#breadth');
-  if (!el) return;
-  if (!SNAP || !SNAP.rows.length) {
-    el.innerHTML = '<div class="msg">אין נתונים.</div>';
-    return;
-  }
-  var rows = SNAP.rows.filter(function (r) { return r.t && r.t.price != null; });
-  $('#bdCount').textContent = rows.length;
-
-  var share = function (test) {
-    var have = rows.filter(function (r) { return test(r) !== null; });
-    if (!have.length) return null;
-    var yes = have.filter(function (r) { return test(r) === true; });
-    return (yes.length / have.length) * 100;
-  };
-  var above = function (key) {
-    return function (r) {
-      if (r.t[key] == null || r.t.price == null) return null;
-      return r.t.price > r.t[key];
-    };
-  };
-
-  var m50 = share(above('ma50'));
-  var m200 = share(above('ma200'));
-  var up = share(function (r) {
-    return r.t.chg1d == null ? null : r.t.chg1d > 0;
-  });
-  var near = share(function (r) {
-    return r.t.from52High == null ? null : r.t.from52High > -2;
-  });
-
-  var bar = function (label, v, note) {
-    if (v == null) return '';
-    var col = v >= 60 ? 'var(--ok)' : v >= 40 ? 'var(--watch)' : 'var(--alert)';
-    return '<div class="bd-row">' +
-      '<span class="bd-lb">' + label + '</span>' +
-      '<span class="bd-track"><i class="bd-fill" data-w="' + v.toFixed(0) +
-        '" style="width:0;background:' + col + '"></i></span>' +
-      '<span class="bd-vl">' + v.toFixed(0) + '%</span></div>';
-  };
-
-  var tone = m200 == null ? null
-    : m200 >= 60 ? ['רחב וחיובי', 'רוב המניות מעל הממוצע ארוך הטווח שלהן.']
-    : m200 >= 40 ? ['מעורב', 'השוק חצוי בין מגמה עולה ליורדת.']
-    : ['צר ושלילי', 'רוב המניות מתחת לממוצע ארוך הטווח שלהן.'];
-
-  el.innerHTML =
-    bar('מעל ממוצע 50', m50) +
-    bar('מעל ממוצע 200', m200) +
-    bar('עלו היום', up) +
-    bar('קרוב לשיא שנתי', near) +
-    (tone ? '<div class="bd-sum"><b>' + tone[0] + '</b> · ' + tone[1] + '</div>' : '');
-  paintBars(el, true);
-}
 
 /* What moved since the previous nightly run.
 
    The diff itself is computed by the build job, which is the only place that
-   ever holds two snapshots at once - the device only has today's. */
-function renderChanges() {
-  var el = $('#changes');
-  var since = $('#chgSince');
-  if (!el) return;
-  if (!SNAP) { el.innerHTML = '<div class="msg">טוען…</div>'; return; }
-
-  var c = SNAP.changes;
-  if (!c) {
-    if (since) since.textContent = '';
-    el.innerHTML = '<div class="msg">ההשוואה תופיע אחרי הסריקה הבאה — ' +
-      'צריך שתי סריקות כדי לדעת מה השתנה.</div>';
-    return;
-  }
-  if (since && c.since) {
-    since.textContent = 'מאז ' + new Date(c.since).toLocaleDateString('he-IL',
-      { day: 'numeric', month: 'short' });
-  }
-
-  var chips = function (list) {
-    return '<div class="chips">' + list.map(function (s) {
-      return '<button class="chip" onclick="analyze(\'' + esc(s) + '\')">' +
-        esc(s) + '</button>';
-    }).join('') + '</div>';
-  };
-
-  var block = function (title, body, tone) {
-    return '<div class="chg-b' + (tone ? ' ' + tone : '') + '">' +
-      '<div class="chg-t">' + title + '</div>' + body + '</div>';
-  };
-
-  var out = '';
-
-  if (c.score && c.score.length) {
-    out += block('שינויי ציון', '<div class="chg-rows">' +
-      c.score.map(function (m) {
-        var d = m.b - m.a;
-        return '<button class="chg-r" onclick="analyze(\'' + esc(m.s) + '\')">' +
-          '<span class="sym">' + esc(m.s) + '</span>' +
-          // The span is direction:ltr, so these lay out old, arrow, new from
-          // the left - the arrow has to point right to read old -> new.
-          '<span class="mv"><span class="a">' + m.a + '</span>' +
-            '<span class="ar">→</span>' +
-            '<span class="b" style="color:' + scoreColor(m.b) + '">' + m.b +
-            '</span></span>' +
-          '<span class="dl ' + cls(d) + '">' + (d > 0 ? '+' : '') + d +
-          '</span></button>';
-      }).join('') + '</div>');
-  }
-
-  if (c.maUp && c.maUp.length) {
-    out += block('חצו מעל ממוצע 200', chips(c.maUp), 'up');
-  }
-  if (c.maDown && c.maDown.length) {
-    out += block('חצו מתחת לממוצע 200', chips(c.maDown), 'down');
-  }
-  if (c.hi52 && c.hi52.length) {
-    out += block('שיא 52 שבועות חדש', chips(c.hi52), 'up');
-  }
-  if (c.lo52 && c.lo52.length) {
-    out += block('שפל 52 שבועות חדש', chips(c.lo52), 'down');
-  }
-
-  el.innerHTML = out ||
-    '<div class="msg">אין שינויים בולטים מאז הסריקה הקודמת.</div>';
-}
 
 /* ---------------------------------------------------------- folding ---- */
 /* Sections that are reference material rather than something you read every
@@ -3178,8 +2322,16 @@ function renderEarningsSoon(days) {
   var today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  /* Only the symbols on your own lists. Scanning all of them surfaced thirty
+     companies a week that nothing here was tracking - a calendar, not a
+     warning. What matters is a report landing under an open swing or under an
+     alert you are waiting on, because that is what gaps through a stop. */
+  var mine = {};
+  watchedSymbols().forEach(function (sym) { mine[sym] = 1; });
+
   var list = [];
   SNAP.rows.forEach(function (r) {
+    if (!mine[r.s]) return;
     if (!r.er || !r.er.d) return;
     var d = new Date(r.er.d + 'T12:00:00');
     if (isNaN(d)) return;
@@ -3193,12 +2345,14 @@ function renderEarningsSoon(days) {
 
   if (!list.length) {
     el.innerHTML = '<div class="msg">אין דוחות מתוכננים בשבוע הקרוב ' +
-      'מבין המניות הנסרקות.</div>';
+      'לסימבולים שבמעקב, בהתראות או בסוונגים הפתוחים.</div>';
     return;
   }
   list.sort(function (a, b) {
     if (a.n !== b.n) return a.n - b.n;
-    return (b.r.mcap || 0) - (a.r.mcap || 0);
+    // Same day: alphabetical. The old tiebreak was market cap, which the
+    // snapshot no longer carries and which said nothing about your own list.
+    return a.r.s < b.r.s ? -1 : 1;
   });
 
   var when = function (n) {
@@ -3236,17 +2390,15 @@ function renderEarningsSoon(days) {
       '<div class="fold" id="fold-' + key + '"><div>' +
         group.map(function (x) {
           var r = x.r, sl = slot(r.er.t);
-          return '<button class="ern" onclick="analyze(\'' + esc(r.s) + '\')">' +
+          return '<button class="ern" onclick="openSymbol(\'' + esc(r.s) + '\')">' +
             '<span class="ern-id">' +
               '<span class="sym">' + esc(r.s) + '</span>' +
               '<span class="nm">' + esc(r.n || '') + '</span>' +
               '<span class="mini">' + (sl || '—') +
                 (r.er.eps ? ' · צפי ' + esc(r.er.eps) : '') + '</span>' +
             '</span>' +
-            '<span class="ern-sc" style="color:' +
-              scoreColor(r.sc && r.sc.total) + '">' +
-              ((r.sc && r.sc.total != null) ? r.sc.total : '—') +
-            '</span>' +
+            '<span class="ern-sc ' + cls(r.t && r.t.chg1d) + '">' +
+              pct(r.t && r.t.chg1d, 1) + '</span>' +
             '</button>';
         }).join('') +
       '</div></div>' +
@@ -3260,44 +2412,25 @@ function renderEarningsSoon(days) {
 /* Kept as the single place that reports snapshot trouble. The card it used to
    write into moved into the settings sheet, so it only renders when that sheet
    is open; a load error is also surfaced on the market page below. */
+/* Snapshot trouble, remembered rather than painted.
+ *
+ * This used to write into the market page's breadth card and into a
+ * #dataStatus box; both are gone, so the state is held here and the settings
+ * sheet reports it the next time it is opened. Nothing else in the app needs
+ * to know - the levels are a convenience, and every price path works without
+ * them. */
+var SNAP_ERR = null;
+var SNAP_CACHED = false;
+
 function renderDataStatus(err, isCache) {
-  if (err) {
-    var bd = $('#breadth');
-    if (bd) {
-      bd.innerHTML = '<div class="msg err">לא הצלחנו לטעון את בסיס הנתונים: ' +
-        esc(err) + '<br><button class="chip" style="margin-top:8px" ' +
-        'onclick="refreshSnapshot()">נסה שוב</button></div>';
-    }
-  }
-  var box = $('#dataStatus');
-  if (!box) return;
-  if (err) {
-    box.innerHTML = '<div class="msg err">לא הצלחנו לטעון את בסיס הנתונים: ' +
-      esc(err) + '</div>';
-    return;
-  }
-  var gen = SNAP && SNAP.generated ? SNAP.generated.replace('T', ' ').slice(0, 16) : '—';
-  var scored = SNAP ? SNAP.rows.filter(function (r) {
-    return r.sc && r.sc.total != null;
-  }).length : 0;
-  box.innerHTML =
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">מניות במאגר</span>' +
-      '<span class="vl">' + (SNAP ? SNAP.rows.length : 0) + '</span></div>' +
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">עם ציון מלא</span>' +
-      '<span class="vl">' + scored + '</span></div>' +
-    '<div class="mrow" style="grid-template-columns:1fr auto"><span class="lb">עודכן</span>' +
-      '<span class="vl">' + esc(gen) + '</span></div>' +
-    (isCache ? '<div class="score-note" style="margin-top:8px">מוצג מהמטמון המקומי.</div>' : '');
+  SNAP_ERR = err || null;
+  SNAP_CACHED = !!isCache;
 }
 
 function openSettings() {
   CUR = null;
   var gen = SNAP && SNAP.generated
     ? SNAP.generated.replace('T', ' ').slice(0, 16) : '—';
-  var scored = SNAP ? SNAP.rows.filter(function (r) {
-    return r.sc && r.sc.total != null;
-  }).length : 0;
-  var sectors = SNAP ? SNAP.rows.filter(function (r) { return r.sec; }).length : 0;
 
   // The asset version is worth surfacing: a stale copy is the failure mode
   // this app has hit most, and it is invisible otherwise.
@@ -3320,14 +2453,17 @@ function openSettings() {
         '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>' +
         '</button></div>' +
       '<div class="mtable">' +
-        row('מניות במאגר', SNAP ? SNAP.rows.length : 0) +
-        row('עם ציון מלא', scored) +
-        row('עם סקטור', sectors) +
-        row('המאגר עודכן', esc(gen)) +
+        row('סימבולים עם רמות', SNAP ? SNAP.rows.length : 0) +
+        row('הרמות עודכנו', esc(gen)) +
         row('גרסת האפליקציה', esc(ver)) +
       '</div>' +
-      '<div class="score-note" style="margin-top:10px">המאגר נבנה כל לילה ' +
-        'מדוחות שהוגשו ל־SEC. המחירים החיים נמשכים מהמכשיר.</div>' +
+      (SNAP_ERR
+        ? '<div class="msg err" style="margin-top:10px">לא הצלחנו לטעון את ' +
+          'הרמות: ' + esc(SNAP_ERR) + '</div>'
+        : '<div class="score-note" style="margin-top:10px">הרמות (ממוצעים ' +
+          'נעים, שיא ושפל 52 שבועות, ATR ותאריכי דוחות) נבנות כל לילה ' +
+          'בשרת. המחירים החיים נמשכים מהמכשיר.' +
+          (SNAP_CACHED ? ' מוצג מהמטמון המקומי.' : '') + '</div>') +
     '</div>' +
     renderQuoteApi() +
     renderAlertsSync() +
@@ -3338,9 +2474,9 @@ function openSettings() {
       '<button class="btn" onclick="openGuide(0)">מדריך</button>' +
       '<div class="score-note" style="margin:8px 0 14px">איך מחברים מחירים ' +
         'חיים והתראות, ומה יש בכל לשונית.</div>' +
-      '<button class="btn ghost" onclick="refreshSnapshot()">רענן את המאגר</button>' +
+      '<button class="btn ghost" onclick="refreshSnapshot()">רענן את הרמות</button>' +
       '<div class="score-note" style="margin:8px 0 14px">מוריד מחדש את ' +
-        'נתוני הסריקה האחרונים.</div>' +
+        'הרמות העדכניות מהשרת.</div>' +
       '<button class="btn ghost" onclick="clearCache()">נקה מטמון וטען מחדש</button>' +
       '<div class="score-note" style="margin-top:8px">אם האפליקציה נראית ' +
         'ישנה אחרי עדכון — זה מה שפותר.</div>' +
@@ -4063,8 +3199,9 @@ function guideStep(n) {
       title: 'ברוך הבא',
       badge: '',
       body:
-        '<div class="score-note">האפליקציה עוקבת אחרי מניות: רשימת מעקב, ' +
-          'ניתוח לכל מניה, סורק שמסנן לפי תנאים גרפיים, ויומן עסקאות.</div>' +
+        '<div class="score-note">האפליקציה עושה שני דברים: מודיעה לך ' +
+          'כשמניה מגיעה למחיר שקבעת, ועוקבת אחרי הסוונגים הפתוחים שלך — ' +
+          'כניסה, סטופ, יעד והתוצאה ב־R.</div>' +
         '<div class="score-note" style="margin-top:10px">הכל נשמר ' +
           '<b>במכשיר שלך בלבד</b>. אף אחד אחר לא רואה את הרשימות שלך, וגם ' +
           'לא צריך חשבון או הרשמה.</div>' +
@@ -4182,13 +3319,14 @@ function guideStep(n) {
     title: 'זהו, אפשר להתחיל',
     badge: '',
     body:
-      '<div class="score-note"><b>בית</b> — מצב השוק והעסקאות הפתוחות.</div>' +
-      '<div class="score-note" style="margin-top:8px"><b>שוק</b> — חיפוש ' +
-        'וניתוח של מניה, השוואה, דוחות קרובים.</div>' +
+      '<div class="score-note"><b>בית</b> — המדדים והסוונגים הפתוחים.</div>' +
       '<div class="score-note" style="margin-top:8px"><b>מעקב</b> — רשימת ' +
-        'המעקב, ההתראות, והסורק שמסנן מניות לפי תנאים גרפיים.</div>' +
-      '<div class="score-note" style="margin-top:8px"><b>עסקאות</b> — ' +
-        'פתיחת סטאפ, חישוב כמות לפי סיכון, ויומן.</div>' +
+        'המעקב, התראות המחיר, ודוחות קרובים לסימבולים שלך.</div>' +
+      '<div class="score-note" style="margin-top:8px"><b>סוונגים</b> — ' +
+        'פתיחת סוונג, חישוב כמות לפי סיכון, ויומן.</div>' +
+      '<div class="score-note" style="margin-top:8px">לחיצה על סימבול בכל ' +
+        'מקום פותחת את כרטיס המניה: מחיר חי, הרמות (ממוצעים נעים, שיא ושפל ' +
+        '52 שבועות), ATR, RSI ותאריך הדוח הבא.</div>' +
       '<div class="score-note" style="margin-top:11px">אפשר לפתוח את ' +
         'המדריך שוב מתי שרוצים: גלגל השיניים ← מדריך.</div>'
   };
@@ -4440,8 +3578,6 @@ function renderAlertsSync() {
 
 function refreshSnapshot() {
   try { localStorage.removeItem(LS.snap); } catch (e) {}
-  var box = $('#dataStatus');
-  if (box) box.innerHTML = '<div class="msg">טוען…</div>';
   loadSnapshot().then(function () {
     if (!$('#sheet').classList.contains('hidden')) openSettings();
   }).catch(function () {});
@@ -4465,52 +3601,6 @@ function clearCache() {
 /* ------------------------------------------------------------------ boot */
 /* Sector strength, from the snapshot. Ranks sectors by the median 1-month
    return of their members - median rather than mean so one runaway stock does
-   not carry a whole sector. */
-function renderSectors() {
-  var el = $('#sectors');
-  if (!el) return;
-  if (!SNAP || !SNAP.rows.length) {
-    el.innerHTML = '<div class="msg">אין נתונים.</div>';
-    return;
-  }
-  var by = {};
-  SNAP.rows.forEach(function (r) {
-    if (!r.sec || !r.t || r.t.chg1m == null) return;
-    (by[r.sec] = by[r.sec] || []).push(r.t.chg1m);
-  });
-  var names = Object.keys(by).filter(function (k) { return by[k].length >= 5; });
-  if (!names.length) {
-    el.innerHTML = '<div class="msg">נתוני הסקטורים יתווספו בסריקה הבאה.</div>';
-    return;
-  }
-  var median = function (xs) {
-    var a = xs.slice().sort(function (x, y) { return x - y; });
-    var m = Math.floor(a.length / 2);
-    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
-  };
-  var rows = names.map(function (k) {
-    return { k: k, v: median(by[k]), n: by[k].length };
-  }).sort(function (a, b) { return b.v - a.v; });
-
-  var span = Math.max.apply(null, rows.map(function (r) {
-    return Math.abs(r.v);
-  })) || 1;
-
-  el.innerHTML = rows.map(function (r) {
-    var w = Math.max(3, (Math.abs(r.v) / span) * 100);
-    var col = r.v >= 0 ? 'var(--ok)' : 'var(--alert)';
-    return '<div class="bd-row">' +
-      '<span class="bd-lb">' + r.k + '</span>' +
-      '<span class="bd-track"><i class="bd-fill" data-w="' + w.toFixed(0) +
-        '" style="width:0;background:' + col + '"></i></span>' +
-      '<span class="bd-vl" style="color:' + col + '">' + pct(r.v, 1) +
-      '</span></div>';
-  }).join('') +
-  '<div class="bd-sum">חציון תשואת חודש בכל סקטור. ' +
-    '<b>' + rows[0].k + '</b> מוביל, <b>' + rows[rows.length - 1].k +
-    '</b> נחלש.</div>';
-  paintBars(el, true);
-}
 
 /* Swipe between pages.
  *
@@ -4709,18 +3799,13 @@ function boot() {
   startPricePolling();
   goTab('home', { silent: true });
   playEnter($('#p-home'));
-  renderFilters();
   renderHome();
   loadSnapshot().then(function () {
-    renderBreadth();
-    renderSectors();
-    renderChanges();
-    renderEarningsSoon();
     // Needs the snapshot: an open trade falls back to the snapshot price
     // until a live quote lands, and the guard reads ATR and earnings from it.
     renderHome();
     renderWatchlist();
-    renderCompare();
+    renderEarningsSoon();
     checkAlerts(false);
   });
   // Pull, not push: pushing here let a copy holding an older list overwrite
