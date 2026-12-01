@@ -37,9 +37,15 @@ BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
               "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 "
               "Safari/537.36")
 
-# Symbol -> what the tile stands for. Kept here rather than in the app so the
-# two cannot drift: the app renders whatever this file contains.
-TILES = ["SPY", "QQQ", "IBIT", "GLD", "USO"]
+# The app shows no index tiles any more - only the symbols on your own lists -
+# so nothing here is fetched for display. These two are fetched because
+# check_alerts.py names them in the 17:00 summary, and taking them from this
+# file saves it two live requests.
+REPORT_SYMBOLS = ["SPY", "QQQ"]
+
+# ETFs answer Nasdaq under assetclass=etf; ordinary stocks under stocks.
+# Anything else is tried stocks-first, which is right far more often.
+ETF_FIRST = set(REPORT_SYMBOLS)
 
 ALERTS = os.path.join(DATA, "alerts.json")
 MAX_SYMBOLS = 60          # a runaway watchlist should not stall the job
@@ -49,13 +55,12 @@ FETCH_DELAY = 0.25
 def watched_symbols():
     """Everything the phone shows a live price for, from the file it syncs.
 
-    The five tiles are always fetched. Beyond them the app writes its
-    watchlist and open positions into data/alerts.json - the same file the
-    alert checker already reads - so the runner can price those too. Before
-    this, a watchlist symbol was still fetched on the phone through the CORS
-    proxies, which is exactly the path that failed.
+    The app writes its alerts, watchlist and open positions into
+    data/alerts.json - the same file the alert checker reads - and those are
+    the only symbols it ever shows a price for. SPY and QQQ ride along for
+    the daily summary, which names them.
     """
-    syms = list(TILES)
+    syms = list(REPORT_SYMBOLS)
     try:
         with open(ALERTS) as fh:
             raw = json.load(fh)
@@ -127,7 +132,7 @@ def quote(sess, symbol):
     "etf". Tiles are known ETFs; everything else tries stocks first, since
     that is what a watchlist mostly holds.
     """
-    order = ("etf", "stocks") if symbol in TILES else ("stocks", "etf")
+    order = ("etf", "stocks") if symbol in ETF_FIRST else ("stocks", "etf")
     why = ""
     for assetclass in order:
         price, pct, status, err = quote_one(sess, symbol, assetclass)

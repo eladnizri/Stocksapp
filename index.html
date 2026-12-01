@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=fa1236aaae">
+<link rel="stylesheet" href="style.css?v=22cdf5240b">
 </head>
 <body>
 
@@ -23,7 +23,7 @@
     <section class="page on" id="p-home">
       <div class="head">
         <div>
-          <div class="kicker">מצב השוק</div>
+          <div class="kicker" id="mktState">טוען…</div>
           <h1 id="greet">בית</h1>
         </div>
         <div class="head-btns">
@@ -36,13 +36,6 @@
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.6.66 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
         </div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>מדדים מרכזיים</span>
-          <span class="sub" id="mktState"></span></div>
-        <div class="tk-grid" id="tickers"></div>
-        <div class="tk-strip" id="tickersMini"></div>
       </div>
 
       <div class="card">
@@ -66,10 +59,10 @@
           <span class="sub" id="wlCount"></span></div>
         <div id="watchlist"><div class="msg">אין מניות במעקב.</div></div>
         <div class="frow" style="margin-top:12px">
-          <input id="w-sym" placeholder="סימבול" autocomplete="off"
-                 autocapitalize="characters">
+          <label class="fld" for="w-sym"><span>סימבול</span><input id="w-sym" placeholder="AAPL" autocomplete="off"
+                 autocapitalize="characters"></label>
           <button class="btn ghost" style="max-width:96px"
-                  onclick="addWatch()">הוסף</button>
+                  onclick="addWatch(null, this)">הוסף</button>
         </div>
       </div>
 
@@ -86,29 +79,30 @@
         </div>
         <div style="margin-top:13px">
           <div class="frow">
-            <input id="a-sym" placeholder="סימבול" autocomplete="off"
-                   style="max-width:110px">
-            <select id="a-dir">
+            <label class="fld" for="a-sym"><span>סימבול</span><input id="a-sym" placeholder="AAPL" autocomplete="off"
+                   style="max-width:110px"></label>
+            <label class="fld" for="a-dir"><span>כיוון</span><select id="a-dir">
               <option value="above">עולה מעל</option>
               <option value="below">יורד מתחת</option>
-            </select>
+            </select></label>
           </div>
           <div class="frow">
             <!-- A level that moves. "פריצת שיא 52 שבועות" cannot be written
                  as a fixed price, because the price it means changes every
                  night - so the alert stores the level and the checker
                  resolves it on each run. -->
-            <select id="a-lvl" onchange="onAlertLevel()">
+            <label class="fld" for="a-lvl"><span>לפי</span><select id="a-lvl" onchange="onAlertLevel()">
               <option value="">מחיר שאקבע</option>
               <option value="hi52">שיא 52 שבועות</option>
               <option value="lo52">שפל 52 שבועות</option>
               <option value="ma50">ממוצע 50</option>
               <option value="ma150">ממוצע 150</option>
               <option value="ma200">ממוצע 200</option>
-            </select>
-            <input id="a-price" inputmode="decimal" placeholder="מחיר">
+            </select></label>
+            <label class="fld" for="a-price"><span>מחיר</span><input id="a-price" inputmode="decimal" placeholder="0.00"></label>
           </div>
-          <button class="btn" onclick="addAlert()">הוסף התראה</button>
+          <div class="fld-err" id="a-note"></div>
+          <button class="btn" onclick="addAlert(this)">הוסף התראה</button>
         </div>
         <!-- Which setting actually turns this on differs by who is holding
              the app - the owner has a token, everyone else has a topic - so
@@ -158,33 +152,33 @@
         <div class="card-h"><span>סוונג חדש</span>
           <span class="sub" id="tSugNote"></span></div>
         <div class="frow">
-          <input id="t-sym" placeholder="סימבול" autocomplete="off"
-                 autocapitalize="characters" oninput="onTradeInput()">
-          <input id="t-entry" inputmode="decimal" placeholder="מחיר כניסה"
-                 oninput="onTradeInput()">
+          <label class="fld" for="t-sym"><span>סימבול</span><input id="t-sym" placeholder="AAPL" autocomplete="off"
+                 autocapitalize="characters" oninput="onTradeInput()"></label>
+          <label class="fld" for="t-entry"><span>מחיר כניסה</span><input id="t-entry" inputmode="decimal" placeholder="0.00"
+                 oninput="onTradeInput()"></label>
         </div>
         <div class="frow">
-          <input id="t-stop" inputmode="decimal" placeholder="סטופ"
-                 oninput="touchField(this)">
-          <input id="t-target" inputmode="decimal" placeholder="יעד"
-                 oninput="touchField(this)">
+          <label class="fld" for="t-stop"><span>סטופ</span><input id="t-stop" inputmode="decimal" placeholder="0.00"
+                 oninput="touchField(this)" onblur="paintGuard()"></label>
+          <label class="fld" for="t-target"><span>יעד</span><input id="t-target" inputmode="decimal" placeholder="0.00"
+                 oninput="touchField(this)" onblur="paintGuard()"></label>
         </div>
         <div class="frow">
-          <input id="t-qty" inputmode="decimal" placeholder="כמות מניות">
+          <label class="fld" for="t-qty"><span>כמות מניות</span><input id="t-qty" inputmode="decimal" placeholder="0"></label>
           <button class="btn ghost" style="max-width:124px;white-space:nowrap"
                   onclick="suggestSize()">חשב כמות</button>
         </div>
         <div class="frow">
-          <input id="t-tag" placeholder="סוג סטאפ" autocomplete="off"
-                 list="setupTags">
+          <label class="fld" for="t-tag"><span>סוג סטאפ</span><input id="t-tag" placeholder="פריצה" autocomplete="off"
+                 list="setupTags"></label>
           <datalist id="setupTags"></datalist>
         </div>
         <div class="frow">
-          <input id="t-note" placeholder="למה נכנסת" autocomplete="off">
+          <label class="fld" for="t-note"><span>למה נכנסת</span><input id="t-note" placeholder="סיבה קצרה" autocomplete="off"></label>
         </div>
         <div id="t-guard"></div>
         <div class="frow" style="margin-top:2px">
-          <button class="btn" onclick="addTrade()">פתח עסקה</button>
+          <button class="btn" onclick="addTrade(this)">פתח סוונג</button>
           <button class="btn ghost" style="max-width:86px"
                   onclick="resetTradeForm()">נקה</button>
         </div>
@@ -194,10 +188,10 @@
         <div class="card-h"><span>ניהול סיכון</span>
           <span class="sub" id="riskNote"></span></div>
         <div class="frow">
-          <input id="r-acct" inputmode="decimal" placeholder="גודל תיק $"
-                 oninput="saveRisk()">
-          <input id="r-pct" inputmode="decimal" placeholder="סיכון %"
-                 oninput="saveRisk()">
+          <label class="fld" for="r-acct"><span>גודל תיק $</span><input id="r-acct" inputmode="decimal" placeholder="50000"
+                 oninput="saveRisk()"></label>
+          <label class="fld" for="r-pct"><span>סיכון לעסקה %</span><input id="r-pct" inputmode="decimal" placeholder="1"
+                 oninput="saveRisk()"></label>
         </div>
         <div class="score-note">כמה אתה מוכן להפסיד בעסקה בודדת. מקובל
           0.5%–2% מהתיק.</div>
@@ -252,6 +246,6 @@
   </div>
 </div>
 
-<script src="app.js?v=469cbbc789"></script>
+<script src="app.js?v=41a2e67110"></script>
 </body>
 </html>
