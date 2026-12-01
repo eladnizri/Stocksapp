@@ -51,9 +51,7 @@
       "kind": "target"
     }
   ],
-  "watch": [
-    "META"
-  ],
+  "watch": [],
   "positions": [
     {
       "s": "GOOGL",
