@@ -1,5 +1,11 @@
 {
-  "alerts": [],
+  "alerts": [
+    {
+      "s": "AMD",
+      "d": "above",
+      "p": 440
+    }
+  ],
   "watch": [],
   "positions": []
 }
