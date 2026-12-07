@@ -536,17 +536,20 @@ a.btn { display: block; text-decoration: none; }
 
 /* ---- journal ---- */
 .jrow {
-  display: grid; grid-template-columns: 6px auto 1fr auto;
+  display: grid; grid-template-columns: 6px auto 1fr auto auto;
   align-items: center; gap: 8px;
   padding: 11px 12px; border-radius: var(--r-sm);
   background: var(--surface-2); margin-bottom: 7px;
   min-height: 48px;
-  width: 100%; border: none; font: inherit; color: inherit;
-  text-align: inherit; cursor: pointer;
+}
+.jrow:last-child { margin-bottom: 0; }
+.jdel {
+  width: 28px; height: 28px; border-radius: 50%; border: none;
+  background: transparent; color: var(--muted); font-size: 1.1rem;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
   -webkit-tap-highlight-color: transparent;
 }
-.jrow:active { opacity: .7; }
-.jrow:last-child { margin-bottom: 0; }
+.jdel:active { background: rgba(255, 59, 48, .12); color: var(--loss); }
 .jrow .jdot {
   width: 6px; height: 6px; border-radius: 50%;
   flex-shrink: 0;
@@ -566,34 +569,6 @@ a.btn { display: block; text-decoration: none; }
 .jrow .r.up { color: var(--gain); }
 .jrow .r.down { color: var(--loss); }
 
-/* ---- aggregate stats ---- */
-.db-hero {
-  text-align: center; padding: 14px 12px 12px;
-  background: var(--surface-2); border-radius: var(--r-sm);
-  margin-bottom: 10px;
-}
-.db-hero .db-hv {
-  font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
-.db-hero .db-hk { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
-.db-stats {
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  gap: 6px; margin-bottom: 10px;
-}
-.db-s { text-align: center; padding: 10px 4px;
-  background: var(--surface-2); border-radius: var(--r-sm); }
-.db-v { display: block; font-weight: 800; font-size: 0.95rem;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
-.db-k { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
-.j-section { font-size: 0.8rem; font-weight: 700; color: var(--muted);
-  margin: 14px 0 6px; }
-.db-insights { margin-bottom: 12px; }
-.db-tip {
-  font-size: 0.85rem; line-height: 1.55; padding: 9px 12px;
-  background: rgba(207, 138, 31, .08); border-radius: var(--r-sm);
-  margin-bottom: 6px;
-}
 
 /* ---------------------------------------------------------------- states */
 .msg {
@@ -691,51 +666,6 @@ a.btn { display: block; text-decoration: none; }
 .ex-n { grid-column: 1 / -1; font-size: 0.8125rem; color: var(--ink-2); }
 .ex-n:empty { display: none; }
 
-/* Per-setup expectancy in the journal. */
-.tagstats {
-  padding: 11px 12px; margin-bottom: 11px;
-  border-radius: var(--r-md); background: var(--surface-2);
-}
-.tstat {
-  display: grid; grid-template-columns: auto 1fr auto;
-  align-items: baseline; gap: 9px; margin-bottom: 6px;
-}
-.tstat:last-of-type { margin-bottom: 0; }
-.tk-name { font-size: 0.8125rem; font-weight: 700; }
-.tk-n { font-size: 0.8125rem; color: var(--muted); }
-.tk-r {
-  font-size: 0.84rem; font-weight: 800;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
-.tk-r.up { color: var(--gain); }
-.tk-r.down { color: var(--loss); }
-
-/* ---- debrief sheet ---- */
-.db-head { margin-bottom: 10px; }
-.db-head h2 { font-size: 1.3rem; font-weight: 800; margin: 0; }
-.db-tag { font-size: 0.8125rem; color: var(--muted); }
-.db-verdict {
-  padding: 10px 12px; border-radius: var(--r-sm); margin-bottom: 12px;
-  font-size: 0.88rem; line-height: 1.5;
-}
-.db-verdict.win { background: rgba(52, 199, 89, .1); }
-.db-verdict.loss { background: rgba(255, 59, 48, .08); }
-.db-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr);
-  gap: 6px; margin-bottom: 10px;
-}
-.db-cell { text-align: center; padding: 8px 4px;
-  background: var(--surface-2); border-radius: var(--r-sm); }
-.db-cv { display: block; font-weight: 800; font-size: 0.9rem;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
-.db-cv.pos, .db-cv.up { color: var(--gain); }
-.db-cv.neg, .db-cv.down { color: var(--loss); }
-.db-ck { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
-.db-note { font-size: 0.88rem; line-height: 1.5; margin-bottom: 10px;
-  padding: 8px 12px; background: var(--surface-2); border-radius: var(--r-sm); }
-.db-note .db-k { display: block; font-weight: 700; font-size: 0.8rem;
-  color: var(--muted); margin-bottom: 3px; }
-.db-load { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 12px; }
 
 /* ---- TradingView chart ---- */
 .tv-wrap {
