@@ -2157,15 +2157,20 @@ function openDebrief(id) {
 
   if (!t.closed) return;
   var exitDate = new Date(t.closed + 'T00:00:00');
-  var fromUnix = Math.floor(exitDate.getTime() / 1000);
+  var fromUnix = Math.floor((exitDate.getTime() + 86400000) / 1000);
   var toUnix = Math.floor(Math.min(
-    exitDate.getTime() + 30 * 86400000, Date.now()) / 1000);
+    exitDate.getTime() + 90 * 86400000, Date.now()) / 1000);
+  if (fromUnix >= toUnix) {
+    $('#dbPost').innerHTML = '<div class="db-note" style="color:var(--muted)">יצאת היום — עוד אין נתונים</div>';
+    return;
+  }
   finnhubCandles(t.s, fromUnix, toUnix).then(function (d) {
     var el = $('#dbPost');
     if (!el) return;
+    console.log('finnhubCandles', t.s, {from: fromUnix, to: toUnix, resp: d});
     if (!d || !d.c || !d.c.length) {
       el.innerHTML = quoteSource().kind === 'finnhub'
-        ? '<div class="db-note" style="color:var(--muted)">אין נתונים לאחר היציאה</div>'
+        ? '<div class="db-note" style="color:var(--muted)">אין נתונים לאחר היציאה (Finnhub לא מחזיר נרות עבור ' + esc(t.s) + ')</div>'
         : '<div class="db-note" style="color:var(--muted)">הגדר מפתח Finnhub בהגדרות כדי לראות מה קרה אחרי היציאה</div>';
       return;
     }
