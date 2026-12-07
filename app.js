@@ -519,6 +519,21 @@ function runSheetIntro(animate) {
  * is price from the levels that matter". What is left is what a swing is
  * actually read against: the live price, the moving averages and the 52-week
  * extremes with the distance to each, volatility, and the next report date. */
+function tvChart(sym) {
+  return '<div class="tv-wrap"><iframe class="tv-frame" ' +
+    'src="https://s.tradingview.com/widgetembed/?hideideas=1&overrides=%7B%7D' +
+    '&enabled_features=%5B%5D&disabled_features=%5B%5D&locale=he_IL' +
+    '&utm_source=stocksapp&utm_medium=widget' +
+    '&symbol=' + encodeURIComponent(sym) +
+    '&interval=D&timezone=exchange&theme=light&style=1' +
+    '&hide_top_toolbar=1&hide_legend=1&save_image=0' +
+    '&hide_volume=0&allow_symbol_change=0' +
+    '&calendar=0&hide_side_toolbar=1&studies=%5B%5D' +
+    '&width=100%25&height=100%25"' +
+    ' frameborder="0" allowtransparency="true" scrolling="no"' +
+    ' loading="lazy"></iframe></div>';
+}
+
 function openSymbol(sym) {
   sym = (sym || '').trim().toUpperCase();
   if (!sym) return;
@@ -582,6 +597,8 @@ function renderSymbolCard(sym, row, quote) {
       '<div class="q-chg ' + cls(chgPct) + '">' + pct(chgPct) + '</div>' +
       earningsLine(row && row.er) +
     '</div></div>';
+
+  html += tvChart(sym);
 
   if (pos) html += '<div class="card">' +
     '<div class="card-h"><span>הסווינג שלך</span>' +
@@ -2177,6 +2194,8 @@ function openDebrief(id) {
       (t.opened ? ' · ' + esc(t.opened) : '') +
       (t.closed ? ' → ' + esc(t.closed) : '') +
       (days != null ? ' (' + days + ' ימים)' : '') + '</span></div>';
+
+  h += tvChart(t.s);
 
   if (v) {
     h += '<div class="db-verdict ' + (cr >= 0 ? 'win' : 'loss') + '">' +

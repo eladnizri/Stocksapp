@@ -737,6 +737,14 @@ a.btn { display: block; text-decoration: none; }
   color: var(--muted); margin-bottom: 3px; }
 .db-load { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 12px; }
 
+/* ---- TradingView chart ---- */
+.tv-wrap {
+  border-radius: var(--r-sm); overflow: hidden;
+  margin-bottom: 12px; background: var(--surface-2);
+  aspect-ratio: 16 / 10;
+}
+.tv-frame { width: 100%; height: 100%; border: none; display: block; }
+
 /* ------------------------------------------------------------ watchlist */
 .wl {
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto;
