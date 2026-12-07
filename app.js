@@ -304,6 +304,19 @@ function haptic(ms) {
   try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) {}
 }
 
+var TOAST_T = 0;
+function toast(msg) {
+  clearTimeout(TOAST_T);
+  var el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'toast'; el.className = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  TOAST_T = setTimeout(function () { el.classList.remove('show'); }, 2200);
+}
+
 /* Replays the card stagger on the page being entered. The class has to come
    off first and the reflow has to be forced, or re-entering the same tab
    re-adds a class that is already there and nothing animates. */
@@ -441,12 +454,14 @@ function addWatch(sym, btn) {
   checkAlerts(false);
   queueSync();          // the runner prices whatever is on this list
   haptic(10);
+  toast(sym + ' נוספה למעקב');
 }
 
 function removeWatch(sym) {
   store.set(LS.watch, watchlist().filter(function (s) { return s !== sym; }));
   renderWatchlist();
   queueSync();
+  toast(sym + ' הוסרה מהמעקב');
 }
 
 function inWatchlist(sym) { return watchlist().indexOf(sym) >= 0; }
@@ -779,6 +794,7 @@ function saveAlert(sym, price, dir, lvl) {
   renderAlerts();
   checkAlerts(true);
   queueSync();
+  toast('התראה נוספה ל-' + sym);
 }
 
 /* An alert is identified by what it is - symbol, direction, level - rather
@@ -920,6 +936,7 @@ function removeAlert(key) {
   }));
   renderAlerts();
   queueSync();
+  toast('התראה הוסרה');
 }
 
 /* Last known price per alerted symbol. Seeded from the snapshot so a row
@@ -1319,6 +1336,7 @@ function addTrade(btn) {
   resetTradeForm();
   renderTrades();
   haptic(12);
+  toast('סווינג ' + sym + ' נפתח');
 }
 
 /* Every open trade keeps a stop alert and a target alert, so the levels reach
@@ -1455,6 +1473,7 @@ function confirmClose(id) {
   syncTradeAlerts();
   renderTrades();
   haptic(12);
+  toast('סווינג ' + t.s + ' נסגר');
 }
 
 function confirmSell(id) {
@@ -1485,15 +1504,34 @@ function confirmSell(id) {
   syncTradeAlerts();
   renderTrades();
   haptic(12);
+  toast(qty + ' מניות ' + t.s + ' נמכרו');
 }
 
 /* Selling part of a position: take something off at a target and let the rest
    run, which is the whole reason a target and a trailing stop coexist. */
 
+var DEL_PENDING = null;
+var DEL_TIMER = 0;
 function deleteTrade(id) {
-  setTrades(trades().filter(function (t) { return t.id !== id; }));
-  syncTradeAlerts();
-  renderTrades();
+  if (DEL_PENDING === id) {
+    clearTimeout(DEL_TIMER);
+    DEL_PENDING = null;
+    setTrades(trades().filter(function (t) { return t.id !== id; }));
+    syncTradeAlerts();
+    renderTrades();
+    toast('הסווינג נמחק');
+    return;
+  }
+  clearTimeout(DEL_TIMER);
+  DEL_PENDING = id;
+  var btn = document.querySelector('[data-del="' + id + '"]');
+  if (btn) { btn.classList.add('confirm'); btn.textContent = 'מחק'; }
+  toast('לחץ שוב כדי למחוק');
+  DEL_TIMER = setTimeout(function () {
+    DEL_PENDING = null;
+    var b = document.querySelector('[data-del="' + id + '"]');
+    if (b) { b.classList.remove('confirm'); b.textContent = '×'; }
+  }, 3000);
 }
 
 /* ------------------------------------------------- stop management ----- */
@@ -1947,7 +1985,7 @@ function renderJournal() {
   var box = $('#journalList');
   var stat = $('#journalStat');
   if (!done.length) {
-    box.innerHTML = '<div class="msg">סווינגים שתסגור יופיעו כאן.</div>';
+    box.innerHTML = '<div class="msg">סווינגים שתסגור יופיעו כאן.<br>סגור סווינג פתוח כדי לראות אותו ביומן.</div>';
     if (stat) stat.textContent = '';
     return;
   }
@@ -1964,7 +2002,7 @@ function renderJournal() {
       '<span class="r ' + cls(got) + '">' +
         (got == null ? '—' : (got > 0 ? '+' : got < 0 ? '−' : '') +
           money(Math.abs(got))) + '</span>' +
-      '<button class="jdel" onclick="deleteTrade(' + t.id + ')" ' +
+      '<button class="jdel" data-del="' + t.id + '" onclick="deleteTrade(' + t.id + ')" ' +
         'aria-label="מחק">×</button>' +
       '</div>';
   }).join('');

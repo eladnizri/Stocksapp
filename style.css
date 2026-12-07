@@ -544,12 +544,13 @@ a.btn { display: block; text-decoration: none; }
 }
 .jrow:last-child { margin-bottom: 0; }
 .jdel {
-  width: 28px; height: 28px; border-radius: 50%; border: none;
+  width: 44px; height: 44px; border-radius: 50%; border: none;
   background: transparent; color: var(--muted); font-size: 1.1rem;
   cursor: pointer; display: flex; align-items: center; justify-content: center;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent; margin: -8px -6px -8px 0;
 }
 .jdel:active { background: rgba(255, 59, 48, .12); color: var(--loss); }
+.jdel.confirm { color: var(--loss); font-weight: 800; font-size: .75rem; }
 .jrow .jdot {
   width: 6px; height: 6px; border-radius: 50%;
   flex-shrink: 0;
@@ -912,3 +913,16 @@ a.btn { display: block; text-decoration: none; }
   margin-bottom: 9px;
 }
 .panel .btn[disabled] { opacity: .45; }
+
+/* ---- toast ---- */
+.toast {
+  position: fixed; bottom: calc(72px + env(safe-area-inset-bottom) + 12px);
+  left: 50%; transform: translateX(-50%) translateY(20px);
+  background: var(--ink); color: #fff; font-size: 0.88rem; font-weight: 600;
+  padding: 10px 20px; border-radius: 999px; z-index: 200;
+  opacity: 0; pointer-events: none;
+  transition: opacity .22s, transform .22s cubic-bezier(.22, 1, .36, 1);
+  white-space: nowrap; max-width: calc(100vw - 40px);
+  overflow: hidden; text-overflow: ellipsis;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
