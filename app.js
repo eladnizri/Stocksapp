@@ -2017,28 +2017,30 @@ function renderJournal() {
   var avgLossDays = lossDays.length
     ? Math.round(lossDays.reduce(function (a, v) { return a + v; }, 0) / lossDays.length) : '—';
 
-  var statsHtml = '<div class="db-stats">' +
-    '<div class="db-s"><span class="db-v ' + cls(expectancy) + '">' +
-      (expectancy > 0 ? '+' : '') + num(expectancy, 2) + 'R</span>' +
-      '<span class="db-k">ציפייה</span></div>' +
+  var statsHtml = '<div class="db-hero"><div class="db-hv ' + cls(expectancy) + '">' +
+      (expectancy > 0 ? '+' : '') + num(expectancy, 2) + 'R</div>' +
+      '<div class="db-hk">ציפייה לסווינג</div></div>' +
+    '<div class="db-stats">' +
     '<div class="db-s"><span class="db-v">' + Math.round(winRate * 100) + '%</span>' +
       '<span class="db-k">זכייה</span></div>' +
     '<div class="db-s"><span class="db-v">' + num(profitFactor, 1) + '</span>' +
-      '<span class="db-k">Profit Factor</span></div>' +
+      '<span class="db-k">יחס רווח</span></div>' +
+    '<div class="db-s"><span class="db-v">' + num(avgWin, 1) + 'R</span>' +
+      '<span class="db-k">ממוצע +</span></div>' +
+    '<div class="db-s"><span class="db-v">' + num(avgLoss, 1) + 'R</span>' +
+      '<span class="db-k">ממוצע −</span></div>' +
+    '</div>' +
+    '<div class="db-stats">' +
     '<div class="db-s"><span class="db-v ' + cls(netMoney) + '">' +
       (netMoney > 0 ? '+' : netMoney < 0 ? '−' : '') +
       money(Math.abs(netMoney)) + '</span>' +
       '<span class="db-k">סה״כ</span></div>' +
-    '</div>' +
-    '<div class="db-stats" style="margin-top:8px">' +
-    '<div class="db-s"><span class="db-v">' + num(avgWin, 1) + 'R</span>' +
-      '<span class="db-k">ממוצע זכייה</span></div>' +
-    '<div class="db-s"><span class="db-v">' + num(avgLoss, 1) + 'R</span>' +
-      '<span class="db-k">ממוצע הפסד</span></div>' +
+    '<div class="db-s"><span class="db-v">' + wins + '/' + rs.length + '</span>' +
+      '<span class="db-k">ניצחונות</span></div>' +
     '<div class="db-s"><span class="db-v">' + avgWinDays + '</span>' +
-      '<span class="db-k">ימים ברווח</span></div>' +
+      '<span class="db-k">ימים ב-+</span></div>' +
     '<div class="db-s"><span class="db-v">' + avgLossDays + '</span>' +
-      '<span class="db-k">ימים בהפסד</span></div>' +
+      '<span class="db-k">ימים ב-−</span></div>' +
     '</div>';
 
   /* Per-setup breakdown */
@@ -2074,20 +2076,19 @@ function renderJournal() {
       '</div>';
   }).join('') + '</div>' : '';
 
-  box.innerHTML = statsHtml + tagHtml + done.slice(0, 50).map(function (t) {
+  box.innerHTML = statsHtml + tagHtml +
+    '<div class="j-section">סווינגים אחרונים</div>' +
+    done.slice(0, 50).map(function (t) {
     var r = closedR(t);
-    var got = tradeResult(t);
-    var v = tradeVerdict(t);
+    var dc = r == null ? 'n' : r > 0 ? 'w' : 'l';
     return '<button class="jrow" onclick="openDebrief(' + t.id + ')">' +
-      '<span class="sym">' + (v ? v.icon + ' ' : '') + esc(t.s) + '</span>' +
+      '<i class="jdot ' + dc + '"></i>' +
+      '<span class="sym">' + esc(t.s) + '</span>' +
       '<span class="dt">' + (t.tag ? esc(t.tag) + ' · ' : '') +
         esc(t.closed || t.opened) + '</span>' +
       '<span class="r ' + cls(r) + '">' +
         (r == null ? '—' : (r > 0 ? '+' : '') + num(r, 1) + 'R') +
         '</span>' +
-      '<span class="r ' + cls(got) + '">' +
-        (got == null ? '' : (got > 0 ? '+' : got < 0 ? '−' : '') +
-          money(Math.abs(got))) + '</span>' +
       '</button>';
   }).join('');
 }
