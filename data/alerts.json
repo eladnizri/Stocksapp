@@ -28,6 +28,20 @@
       "p": 20.7
     },
     {
+      "s": "RBLX",
+      "d": "below",
+      "p": 51.5,
+      "tid": 1796666235365,
+      "kind": "stop"
+    },
+    {
+      "s": "RBLX",
+      "d": "above",
+      "p": 85,
+      "tid": 1796666235365,
+      "kind": "target"
+    },
+    {
       "s": "SNOW",
       "d": "below",
       "p": 282,
@@ -58,6 +72,13 @@
   ],
   "watch": [],
   "positions": [
+    {
+      "s": "RBLX",
+      "entry": 62.29,
+      "qty": 1.525,
+      "stop": 51.5,
+      "target": 85
+    },
     {
       "s": "SNOW",
       "entry": 297.53,
