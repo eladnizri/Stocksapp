@@ -37,18 +37,9 @@
       "kind": "target"
     },
     {
-      "s": "META",
-      "d": "below",
-      "p": 625,
-      "tid": 1796156412770,
-      "kind": "stop"
-    },
-    {
-      "s": "META",
+      "s": "MIR",
       "d": "above",
-      "p": 720,
-      "tid": 1796156412770,
-      "kind": "target"
+      "p": 20.7
     }
   ],
   "watch": [],
@@ -59,13 +50,6 @@
       "qty": 0.3341,
       "stop": 280,
       "target": 315
-    },
-    {
-      "s": "META",
-      "entry": 650.85,
-      "qty": 0.1536,
-      "stop": 625,
-      "target": 720
     }
   ]
 }
