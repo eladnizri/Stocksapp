@@ -23,6 +23,25 @@
       "p": 305
     },
     {
+      "s": "MIR",
+      "d": "above",
+      "p": 20.7
+    },
+    {
+      "s": "SNOW",
+      "d": "below",
+      "p": 282,
+      "tid": 1796654510361,
+      "kind": "stop"
+    },
+    {
+      "s": "SNOW",
+      "d": "above",
+      "p": 340,
+      "tid": 1796654510361,
+      "kind": "target"
+    },
+    {
       "s": "GOOGL",
       "d": "below",
       "p": 280,
@@ -35,15 +54,17 @@
       "p": 315,
       "tid": 1796156505696,
       "kind": "target"
-    },
-    {
-      "s": "MIR",
-      "d": "above",
-      "p": 20.7
     }
   ],
   "watch": [],
   "positions": [
+    {
+      "s": "SNOW",
+      "entry": 297.53,
+      "qty": 0.3363,
+      "stop": 282,
+      "target": 340
+    },
     {
       "s": "GOOGL",
       "entry": 299.24,
