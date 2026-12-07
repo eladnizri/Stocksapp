@@ -540,7 +540,11 @@ a.btn { display: block; text-decoration: none; }
   align-items: center; gap: 9px;
   padding: 9px 11px; border-radius: var(--r-sm);
   background: var(--surface-2); margin-bottom: 7px;
+  width: 100%; border: none; font: inherit; color: inherit;
+  text-align: inherit; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
+.jrow:active { opacity: .7; }
 .jrow:last-child { margin-bottom: 0; }
 .jrow .sym { font-weight: 800; font-size: 0.85rem; }
 .jrow .dt {
@@ -553,6 +557,17 @@ a.btn { display: block; text-decoration: none; }
 }
 .jrow .r.up { color: var(--gain); }
 .jrow .r.down { color: var(--loss); }
+
+/* ---- aggregate stats ---- */
+.db-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 6px; margin-bottom: 10px;
+}
+.db-s { text-align: center; padding: 8px 4px;
+  background: var(--surface-2); border-radius: var(--r-sm); }
+.db-v { display: block; font-weight: 800; font-size: 0.95rem;
+  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.db-k { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
 
 /* ---------------------------------------------------------------- states */
 .msg {
@@ -668,6 +683,33 @@ a.btn { display: block; text-decoration: none; }
 }
 .tk-r.up { color: var(--gain); }
 .tk-r.down { color: var(--loss); }
+
+/* ---- debrief sheet ---- */
+.db-head { margin-bottom: 10px; }
+.db-head h2 { font-size: 1.3rem; font-weight: 800; margin: 0; }
+.db-tag { font-size: 0.8125rem; color: var(--muted); }
+.db-verdict {
+  padding: 10px 12px; border-radius: var(--r-sm); margin-bottom: 12px;
+  font-size: 0.88rem; line-height: 1.5;
+}
+.db-verdict.win { background: rgba(52, 199, 89, .1); }
+.db-verdict.loss { background: rgba(255, 59, 48, .08); }
+.db-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 6px; margin-bottom: 10px;
+}
+.db-cell { text-align: center; padding: 8px 4px;
+  background: var(--surface-2); border-radius: var(--r-sm); }
+.db-cv { display: block; font-weight: 800; font-size: 0.9rem;
+  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.db-cv.pos, .db-cv.up { color: var(--gain); }
+.db-cv.neg, .db-cv.down { color: var(--loss); }
+.db-ck { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+.db-note { font-size: 0.88rem; line-height: 1.5; margin-bottom: 10px;
+  padding: 8px 12px; background: var(--surface-2); border-radius: var(--r-sm); }
+.db-note .db-k { display: block; font-weight: 700; font-size: 0.8rem;
+  color: var(--muted); margin-bottom: 3px; }
+.db-load { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 12px; }
 
 /* ------------------------------------------------------------ watchlist */
 .wl {

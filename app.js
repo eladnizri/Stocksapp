@@ -1613,6 +1613,64 @@ function closedR(t) {
   return got / (risk * (t.qty || 1));
 }
 
+function targetR(t) {
+  var risk = t.entry - t.stop;
+  if (!risk || t.target == null) return null;
+  return (t.target - t.entry) / risk;
+}
+
+function mfeR(t) {
+  var risk = t.entry - t.stop;
+  if (!risk || t.hi == null) return null;
+  return (t.hi - t.entry) / risk;
+}
+
+function holdDays(t) {
+  if (!t.opened || !t.closed) return null;
+  var a = new Date(t.opened), b = new Date(t.closed);
+  return Math.round((b - a) / 86400000);
+}
+
+function exitEfficiency(t) {
+  var tr = targetR(t), cr = closedR(t);
+  if (tr == null || tr <= 0 || cr == null) return null;
+  return cr / tr;
+}
+
+function tradeVerdict(t) {
+  var cr = closedR(t), mr = mfeR(t), tr = targetR(t), eff = exitEfficiency(t);
+  if (cr == null) return null;
+  if (cr <= -0.9) {
+    if (mr != null && mr >= 1)
+      return { icon: '🔴', text: 'נעצרת בסטופ אחרי שהסווינג הגיע ל-' +
+        num(mr, 1) + 'R — סטופ הדוק מדי?' };
+    return { icon: '🔴', text: 'הפסד מלא — הסטופ עבד' };
+  }
+  if (cr < 0) {
+    return { icon: '🟡', text: 'הפסד חלקי (' + num(cr, 1) + 'R) — יציאה ידנית לפני הסטופ' };
+  }
+  if (eff != null && eff < 0.35)
+    return { icon: '🟡', text: 'יצאת ב-' + Math.round(eff * 100) + '% מהדרך ליעד — מוקדם מדי?' };
+  if (mr != null && tr != null && mr >= tr * 0.9 && cr < tr * 0.5)
+    return { icon: '🟡', text: 'הסווינג הגיע ליעד (' + num(mr, 1) + 'R) אבל יצאת ב-' + num(cr, 1) + 'R' };
+  if (eff != null && eff >= 0.75)
+    return { icon: '🟢', text: 'יציאה טובה — ניצלת ' + Math.round(eff * 100) + '% מהיעד' };
+  return { icon: '🟢', text: 'רווח +' + num(cr, 1) + 'R' };
+}
+
+/* Finnhub daily candles. Returns {h:[],l:[],c:[],t:[]} or null. */
+function finnhubCandles(sym, fromUnix, toUnix) {
+  var src = quoteSource();
+  if (src.kind !== 'finnhub') return Promise.resolve(null);
+  return getJson('https://finnhub.io/api/v1/stock/candle?symbol=' +
+    encodeURIComponent(sym) + '&resolution=D&from=' + fromUnix +
+    '&to=' + toUnix + '&token=' + encodeURIComponent(src.key), 12000)
+    .then(function (d) {
+      return (d && d.s === 'ok' && d.h && d.h.length) ? d : null;
+    })
+    .catch(function () { return null; });
+}
+
 function tradePrice(t) {
   var price = ALERT_PRICES[t.s];
   if (price == null) {
@@ -1921,35 +1979,74 @@ function renderJournal() {
   var box = $('#journalList');
   var stat = $('#journalStat');
   if (!done.length) {
-    box.innerHTML = '<div class="msg">סווינגים שתסגור יופיעו כאן, עם התוצאה ' +
-      'ב־R.</div>';
+    box.innerHTML = '<div class="msg">סווינגים שתסגור יופיעו כאן, עם תחקור מלא.</div>';
     if (stat) stat.textContent = '';
     return;
   }
   var rs = done.map(function (t) { return closedR(t); })
                .filter(function (v) { return v != null; });
   var wins = rs.filter(function (v) { return v > 0; }).length;
-  var total = rs.reduce(function (a, v) { return a + v; }, 0);
+  var losses = rs.filter(function (v) { return v <= 0; }).length;
+  var avgWin = wins ? rs.filter(function (v) { return v > 0; })
+    .reduce(function (a, v) { return a + v; }, 0) / wins : 0;
+  var avgLoss = losses ? Math.abs(rs.filter(function (v) { return v <= 0; })
+    .reduce(function (a, v) { return a + v; }, 0) / losses) : 0;
+  var winRate = rs.length ? wins / rs.length : 0;
+  var expectancy = winRate * avgWin - (1 - winRate) * avgLoss;
+  var grossWin = rs.filter(function (v) { return v > 0; })
+    .reduce(function (a, v) { return a + v; }, 0);
+  var grossLoss = Math.abs(rs.filter(function (v) { return v <= 0; })
+    .reduce(function (a, v) { return a + v; }, 0));
+  var profitFactor = grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 999 : 0;
+  var netMoney = done.reduce(function (a, t) {
+    var v = tradeResult(t); return a + (v == null ? 0 : v);
+  }, 0);
+
   if (stat) {
-    var netMoney = done.reduce(function (a, t) {
-      var v = tradeResult(t); return a + (v == null ? 0 : v);
-    }, 0);
-    stat.textContent = done.length + ' · ' +
-      Math.round((wins / rs.length) * 100) + '% מוצלחות · ' +
-      (netMoney > 0 ? '+' : netMoney < 0 ? '−' : '') + money(Math.abs(netMoney));
+    stat.textContent = done.length + ' סווינגים';
   }
-  /* Per-setup expectancy. This is the number that says which setup is
-     actually paying, and it only exists because trades carry a tag. */
+
+  var winDays = [], lossDays = [];
+  done.forEach(function (t) {
+    var r = closedR(t), d = holdDays(t);
+    if (r == null || d == null) return;
+    if (r > 0) winDays.push(d); else lossDays.push(d);
+  });
+  var avgWinDays = winDays.length
+    ? Math.round(winDays.reduce(function (a, v) { return a + v; }, 0) / winDays.length) : '—';
+  var avgLossDays = lossDays.length
+    ? Math.round(lossDays.reduce(function (a, v) { return a + v; }, 0) / lossDays.length) : '—';
+
+  var statsHtml = '<div class="db-stats">' +
+    '<div class="db-s"><span class="db-v ' + cls(expectancy) + '">' +
+      (expectancy > 0 ? '+' : '') + num(expectancy, 2) + 'R</span>' +
+      '<span class="db-k">ציפייה</span></div>' +
+    '<div class="db-s"><span class="db-v">' + Math.round(winRate * 100) + '%</span>' +
+      '<span class="db-k">זכייה</span></div>' +
+    '<div class="db-s"><span class="db-v">' + num(profitFactor, 1) + '</span>' +
+      '<span class="db-k">Profit Factor</span></div>' +
+    '<div class="db-s"><span class="db-v ' + cls(netMoney) + '">' +
+      (netMoney > 0 ? '+' : netMoney < 0 ? '−' : '') +
+      money(Math.abs(netMoney)) + '</span>' +
+      '<span class="db-k">סה״כ</span></div>' +
+    '</div>' +
+    '<div class="db-stats" style="margin-top:8px">' +
+    '<div class="db-s"><span class="db-v">' + num(avgWin, 1) + 'R</span>' +
+      '<span class="db-k">ממוצע זכייה</span></div>' +
+    '<div class="db-s"><span class="db-v">' + num(avgLoss, 1) + 'R</span>' +
+      '<span class="db-k">ממוצע הפסד</span></div>' +
+    '<div class="db-s"><span class="db-v">' + avgWinDays + '</span>' +
+      '<span class="db-k">ימים ברווח</span></div>' +
+    '<div class="db-s"><span class="db-v">' + avgLossDays + '</span>' +
+      '<span class="db-k">ימים בהפסד</span></div>' +
+    '</div>';
+
+  /* Per-setup breakdown */
   var byTag = {};
   done.forEach(function (t) {
     var r = closedR(t);
     if (r == null || !t.tag) return;
     (byTag[t.tag] = byTag[t.tag] || []).push(r);
-  });
-  var tags = Object.keys(byTag).sort(function (a, b) {
-    var av = byTag[a].reduce(function (x, y) { return x + y; }, 0) / byTag[a].length;
-    var bv = byTag[b].reduce(function (x, y) { return x + y; }, 0) / byTag[b].length;
-    return bv - av;
   });
   var moneyByTag = {};
   done.forEach(function (t) {
@@ -1958,41 +2055,155 @@ function renderJournal() {
     if (v == null) return;
     moneyByTag[t.tag] = (moneyByTag[t.tag] || 0) + v;
   });
-  // Ordered by money made, since that is the column being read.
-  tags.sort(function (a, b) {
+  var tags = Object.keys(byTag).sort(function (a, b) {
     return (moneyByTag[b] || 0) - (moneyByTag[a] || 0);
   });
 
   var tagHtml = tags.length ? '<div class="tagstats">' + tags.map(function (k) {
     var rs2 = byTag[k];
     var w = rs2.filter(function (v) { return v > 0; }).length;
+    var avg = rs2.reduce(function (x, y) { return x + y; }, 0) / rs2.length;
     var sum = moneyByTag[k] || 0;
     return '<div class="tstat">' +
       '<span class="tk-name">' + esc(k) + '</span>' +
-      '<span class="tk-n">' + rs2.length + ' סווינגים · ' +
-        Math.round((w / rs2.length) * 100) + '% מוצלחות</span>' +
+      '<span class="tk-n">' + rs2.length + ' · ' +
+        Math.round((w / rs2.length) * 100) + '% · ' +
+        (avg > 0 ? '+' : '') + num(avg, 1) + 'R</span>' +
       '<span class="tk-r ' + cls(sum) + '">' +
         (sum > 0 ? '+' : sum < 0 ? '−' : '') + money(Math.abs(sum)) + '</span>' +
       '</div>';
-  }).join('') + '<div class="score-note" style="margin-top:7px">סך הרווח או ' +
-    'ההפסד לפי סוג הסטאפ. אחרי כמה עשרות סווינגים זה מראה איזה סטאפ באמת ' +
-    'מרוויח לך כסף.</div></div>' : '';
+  }).join('') + '</div>' : '';
 
-  box.innerHTML = tagHtml + done.slice(0, 30).map(function (t) {
+  box.innerHTML = statsHtml + tagHtml + done.slice(0, 50).map(function (t) {
     var r = closedR(t);
     var got = tradeResult(t);
-    return '<div class="jrow">' +
-      '<span class="sym">' + esc(t.s) + '</span>' +
+    var v = tradeVerdict(t);
+    return '<button class="jrow" onclick="openDebrief(' + t.id + ')">' +
+      '<span class="sym">' + (v ? v.icon + ' ' : '') + esc(t.s) + '</span>' +
       '<span class="dt">' + (t.tag ? esc(t.tag) + ' · ' : '') +
         esc(t.closed || t.opened) + '</span>' +
-      '<span class="r ' + cls(got) + '">' +
-        (got == null ? '—'
-          : (got > 0 ? '+' : got < 0 ? '−' : '') + money(Math.abs(got))) +
+      '<span class="r ' + cls(r) + '">' +
+        (r == null ? '—' : (r > 0 ? '+' : '') + num(r, 1) + 'R') +
         '</span>' +
-      '<button class="tr-x" onclick="deleteTrade(' + t.id +
-        ')" aria-label="מחק">✕</button>' +
-      '</div>';
+      '<span class="r ' + cls(got) + '">' +
+        (got == null ? '' : (got > 0 ? '+' : got < 0 ? '−' : '') +
+          money(Math.abs(got))) + '</span>' +
+      '</button>';
   }).join('');
+}
+
+function openDebrief(id) {
+  var t = trades().find(function (x) { return x.id === id; });
+  if (!t) return;
+  var cr = closedR(t), mr = mfeR(t), tr = targetR(t);
+  var eff = exitEfficiency(t), days = holdDays(t);
+  var got = tradeResult(t), v = tradeVerdict(t);
+  var risk = t.entry - t.stop;
+  var riskMoney = risk && t.qty ? Math.abs(risk * t.qty) : null;
+
+  var h = '<div class="db-head">' +
+    '<h2>' + esc(t.s) + '</h2>' +
+    '<span class="db-tag">' + (t.tag ? esc(t.tag) : '') +
+      (t.opened ? ' · ' + esc(t.opened) : '') +
+      (t.closed ? ' → ' + esc(t.closed) : '') +
+      (days != null ? ' (' + days + ' ימים)' : '') + '</span></div>';
+
+  if (v) {
+    h += '<div class="db-verdict ' + (cr >= 0 ? 'win' : 'loss') + '">' +
+      '<span>' + v.icon + ' ' + v.text + '</span></div>';
+  }
+
+  h += '<div class="db-grid">' +
+    dbCell('כניסה', money(t.entry)) +
+    dbCell('סטופ', money(t.stop)) +
+    dbCell('יציאה', t.exit ? money(t.exit) : '—') +
+    dbCell('יעד', t.target ? money(t.target) : '—') +
+    dbCell('כמות', t.qty || '—') +
+    dbCell('סיכון', riskMoney ? money(riskMoney) : '—') +
+    '</div>';
+
+  h += '<div class="db-grid">' +
+    dbCell('R סופי', cr != null ? (cr > 0 ? '+' : '') + num(cr, 2) + 'R' : '—', cls(cr)) +
+    dbCell('MFE', mr != null ? '+' + num(mr, 1) + 'R' : '—', 'pos') +
+    dbCell('R ליעד', tr != null ? num(tr, 1) + 'R' : '—') +
+    dbCell('ניצול יעד', eff != null ? Math.round(eff * 100) + '%' : '—',
+      eff != null && eff >= 0.75 ? 'pos' : eff != null && eff < 0.35 ? 'neg' : '') +
+    dbCell('P&L', got != null ? (got > 0 ? '+' : got < 0 ? '−' : '') +
+      money(Math.abs(got)) : '—', cls(got)) +
+    dbCell('ימים', days != null ? days : '—') +
+    '</div>';
+
+  if (t.note) {
+    h += '<div class="db-note">' +
+      '<span class="db-k">סיבת כניסה</span>' + esc(t.note) + '</div>';
+  }
+
+  if (t.exits && t.exits.length > 1) {
+    h += '<div class="db-note"><span class="db-k">יציאות חלקיות</span>' +
+      t.exits.map(function (e) {
+        return esc(e.date || '') + ' · ' + e.qty + ' × ' + money(e.price);
+      }).join('<br>') + '</div>';
+  }
+
+  h += '<div id="dbPost"><div class="db-load">בודק מה קרה אחרי היציאה…</div></div>';
+
+  h += '<div style="margin-top:16px;text-align:center">' +
+    '<button class="btn ghost" style="max-width:160px;color:var(--red)" ' +
+    'onclick="deleteTrade(' + t.id + ');closeSheet()">מחק סווינג</button></div>';
+
+  $('#sheetBody').innerHTML = h;
+  openSheet();
+
+  if (!t.closed) return;
+  var exitDate = new Date(t.closed + 'T00:00:00');
+  var fromUnix = Math.floor(exitDate.getTime() / 1000);
+  var toUnix = Math.floor(Math.min(
+    exitDate.getTime() + 30 * 86400000, Date.now()) / 1000);
+  finnhubCandles(t.s, fromUnix, toUnix).then(function (d) {
+    var el = $('#dbPost');
+    if (!el) return;
+    if (!d || !d.c || !d.c.length) {
+      el.innerHTML = quoteSource().kind === 'finnhub'
+        ? '<div class="db-note" style="color:var(--muted)">אין נתונים לאחר היציאה</div>'
+        : '<div class="db-note" style="color:var(--muted)">הגדר מפתח Finnhub בהגדרות כדי לראות מה קרה אחרי היציאה</div>';
+      return;
+    }
+    var exitP = t.exit || t.entry;
+    var maxAfter = Math.max.apply(null, d.h);
+    var minAfter = Math.min.apply(null, d.l);
+    var lastClose = d.c[d.c.length - 1];
+    var daysAfter = d.c.length;
+
+    var moveUp = ((maxAfter - exitP) / exitP) * 100;
+    var moveDown = ((minAfter - exitP) / exitP) * 100;
+    var moveNow = ((lastClose - exitP) / exitP) * 100;
+    var moveUpR = risk ? (maxAfter - exitP) / risk : null;
+
+    el.innerHTML = '<div class="db-note"><span class="db-k">מה קרה אחרי היציאה (' +
+      daysAfter + ' ימים)</span></div>' +
+      '<div class="db-grid">' +
+      dbCell('שיא אחרי', money(maxAfter), 'pos') +
+      dbCell('שפל אחרי', money(minAfter), 'neg') +
+      dbCell('נוכחי', money(lastClose), cls(moveNow)) +
+      '</div>' +
+      '<div class="db-grid">' +
+      dbCell('עלייה מקס׳', (moveUp > 0 ? '+' : '') + num(moveUp, 1) + '%',
+        moveUp > 0 ? 'pos' : '') +
+      dbCell('ירידה מקס׳', num(moveDown, 1) + '%',
+        moveDown < 0 ? 'neg' : '') +
+      (moveUpR != null
+        ? dbCell('עלייה ב-R', '+' + num(moveUpR, 1) + 'R', 'pos') : '') +
+      '</div>' +
+      (moveUp > 5
+        ? '<div class="db-verdict loss"><span>🔎 המניה עלתה ' +
+          num(moveUp, 0) + '% אחרי שיצאת</span></div>' : '');
+  });
+}
+
+function dbCell(label, val, klass) {
+  return '<div class="db-cell"><span class="db-cv ' +
+    (klass || '') + '">' + val + '</span>' +
+    '<span class="db-ck">' + label + '</span></div>';
 }
 
 /* Replaces the tile outright. The old code appended to innerHTML, which was
