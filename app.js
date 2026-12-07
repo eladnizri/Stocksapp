@@ -1662,13 +1662,15 @@ function tradeVerdict(t) {
 function finnhubCandles(sym, fromUnix, toUnix) {
   var src = quoteSource();
   if (src.kind !== 'finnhub') return Promise.resolve(null);
-  return getJson('https://finnhub.io/api/v1/stock/candle?symbol=' +
+  var url = 'https://finnhub.io/api/v1/stock/candle?symbol=' +
     encodeURIComponent(sym) + '&resolution=D&from=' + fromUnix +
-    '&to=' + toUnix + '&token=' + encodeURIComponent(src.key), 12000)
+    '&to=' + toUnix + '&token=' + encodeURIComponent(src.key);
+  return getJson(url, 12000)
     .then(function (d) {
+      console.log('finnhub candles', sym, d);
       return (d && d.s === 'ok' && d.h && d.h.length) ? d : null;
     })
-    .catch(function () { return null; });
+    .catch(function (e) { console.warn('finnhub candles error', sym, e); return null; });
 }
 
 function tradePrice(t) {
@@ -1974,6 +1976,65 @@ function renderTrades() {
   checkAlerts(false);
 }
 
+function tradeInsights(done) {
+  var tips = [];
+  var closed = done.filter(function (t) { return closedR(t) != null; });
+  if (closed.length < 3) return tips;
+
+  var earlyExits = 0, stoppedAfterMfe = 0, fullStops = 0;
+  var fearExits = 0, totalWithMfe = 0, totalWithEff = 0;
+  closed.forEach(function (t) {
+    var cr = closedR(t), mr = mfeR(t), eff = exitEfficiency(t);
+    if (mr != null) totalWithMfe++;
+    if (eff != null) totalWithEff++;
+    if (cr <= -0.9) {
+      fullStops++;
+      if (mr != null && mr >= 1) stoppedAfterMfe++;
+    }
+    if (eff != null && eff < 0.35 && cr > 0) earlyExits++;
+    if (cr < 0 && cr > -0.9 && mr != null && mr >= 0.5) fearExits++;
+  });
+
+  var winRate = closed.filter(function (t) { return closedR(t) > 0; }).length / closed.length;
+
+  if (totalWithEff && earlyExits / totalWithEff > 0.3)
+    tips.push('📉 ' + Math.round(earlyExits / totalWithEff * 100) +
+      '% מהסווינגים הרווחיים נסגרו לפני 35% מהיעד — נראה שאתה יוצא מוקדם מדי');
+
+  if (totalWithMfe && stoppedAfterMfe / totalWithMfe > 0.25)
+    tips.push('🔒 ' + Math.round(stoppedAfterMfe / totalWithMfe * 100) +
+      '% מהסווינגים הגיעו ל-1R+ ואז נעצרו בסטופ — שקול להזיז סטופ ל-breakeven אחרי 1R');
+
+  if (closed.length >= 5 && fullStops / closed.length > 0.5)
+    tips.push('🛑 ' + Math.round(fullStops / closed.length * 100) +
+      '% מהסווינגים נגמרו בסטופ מלא — בדוק אם הסטופ רחוק מספיק או שהתזמון לא מדויק');
+
+  if (fearExits > 0 && fearExits / closed.length > 0.15)
+    tips.push('😰 ' + Math.round(fearExits / closed.length * 100) +
+      '% מהסווינגים נסגרו בהפסד קטן למרות MFE חיובי — יציאה מפחד?');
+
+  if (closed.length >= 5 && winRate < 0.3)
+    tips.push('🎯 אחוז זכייה ' + Math.round(winRate * 100) +
+      '% — בדוק אם הסיבות לכניסה מספיק חזקות, או שאתה נכנס בתזמון לא נכון');
+
+  var byTag = {};
+  closed.forEach(function (t) {
+    if (!t.tag) return;
+    var cr = closedR(t);
+    (byTag[t.tag] = byTag[t.tag] || []).push(cr);
+  });
+  Object.keys(byTag).forEach(function (tag) {
+    var rs = byTag[tag];
+    if (rs.length < 3) return;
+    var w = rs.filter(function (v) { return v > 0; }).length;
+    if (w / rs.length < 0.2)
+      tips.push('⚠️ סטאפ "' + tag + '" — ' + Math.round(w / rs.length * 100) +
+        '% הצלחה מתוך ' + rs.length + ' סווינגים. שקול להפסיק');
+  });
+
+  return tips;
+}
+
 function renderJournal() {
   var done = trades().filter(function (t) { return t.status === 'closed'; });
   var box = $('#journalList');
@@ -2043,6 +2104,13 @@ function renderJournal() {
       '<span class="db-k">ימים ב-−</span></div>' +
     '</div>';
 
+  /* Insights */
+  var tips = tradeInsights(done);
+  var insightsHtml = tips.length ? '<div class="db-insights">' +
+    tips.map(function (t) {
+      return '<div class="db-tip">' + t + '</div>';
+    }).join('') + '</div>' : '';
+
   /* Per-setup breakdown */
   var byTag = {};
   done.forEach(function (t) {
@@ -2076,19 +2144,19 @@ function renderJournal() {
       '</div>';
   }).join('') + '</div>' : '';
 
-  box.innerHTML = statsHtml + tagHtml +
+  box.innerHTML = statsHtml + insightsHtml + tagHtml +
     '<div class="j-section">סווינגים אחרונים</div>' +
     done.slice(0, 50).map(function (t) {
-    var r = closedR(t);
-    var dc = r == null ? 'n' : r > 0 ? 'w' : 'l';
+    var got = tradeResult(t);
+    var dc = got == null ? 'n' : got > 0 ? 'w' : 'l';
     return '<button class="jrow" onclick="openDebrief(' + t.id + ')">' +
       '<i class="jdot ' + dc + '"></i>' +
       '<span class="sym">' + esc(t.s) + '</span>' +
       '<span class="dt">' + (t.tag ? esc(t.tag) + ' · ' : '') +
         esc(t.closed || t.opened) + '</span>' +
-      '<span class="r ' + cls(r) + '">' +
-        (r == null ? '—' : (r > 0 ? '+' : '') + num(r, 1) + 'R') +
-        '</span>' +
+      '<span class="r ' + cls(got) + '">' +
+        (got == null ? '—' : (got > 0 ? '+' : got < 0 ? '−' : '') +
+          money(Math.abs(got))) + '</span>' +
       '</button>';
   }).join('');
 }

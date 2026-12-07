@@ -588,6 +588,12 @@ a.btn { display: block; text-decoration: none; }
 .db-k { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
 .j-section { font-size: 0.8rem; font-weight: 700; color: var(--muted);
   margin: 14px 0 6px; }
+.db-insights { margin-bottom: 12px; }
+.db-tip {
+  font-size: 0.85rem; line-height: 1.55; padding: 9px 12px;
+  background: rgba(207, 138, 31, .08); border-radius: var(--r-sm);
+  margin-bottom: 6px;
+}
 
 /* ---------------------------------------------------------------- states */
 .msg {
