@@ -1597,9 +1597,10 @@ function tradeResult(t) {
 }
 
 function tradeR(t, price) {
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   if (!risk || price == null) return null;
-  return (price - t.entry) / risk;
+  var dir = t.entry > t.stop ? 1 : -1;
+  return dir * (price - t.entry) / risk;
 }
 
 /* R for a finished trade, measured on the money actually made rather than on
@@ -1607,20 +1608,20 @@ function tradeR(t, price) {
    half at breakeven would be filed under whichever half happened to close it.
    Identical to (exit-entry)/risk when nothing was scaled out. */
 function closedR(t) {
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   var got = tradeResult(t);
   if (!risk || got == null) return null;
   return got / (risk * (t.qty || 1));
 }
 
 function targetR(t) {
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   if (!risk || t.target == null) return null;
   return (t.target - t.entry) / risk;
 }
 
 function mfeR(t) {
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   if (!risk || t.hi == null) return null;
   return (t.hi - t.entry) / risk;
 }
@@ -1713,12 +1714,12 @@ function tradeMoney(t) {
  * form, so every id in one is unique. */
 function tradeCardHtml(t, live) {
   var price = tradePrice(t);
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   var m = tradeMoney(t);
   var pl = m.now;
 
   // Position on the stop..target rail, in physical left-to-right space.
-  var lo = t.stop, hi = t.target || (t.entry + risk * TRADE_RR);
+  var lo = Math.min(t.stop, t.entry), hi = t.target || (t.entry + risk * TRADE_RR);
   var pos = price == null ? null
     : Math.max(0, Math.min(100, ((price - lo) / (hi - lo)) * 100));
   var entryPos = Math.max(0, Math.min(100, ((t.entry - lo) / (hi - lo)) * 100));
@@ -2167,8 +2168,8 @@ function openDebrief(id) {
   var cr = closedR(t), mr = mfeR(t), tr = targetR(t);
   var eff = exitEfficiency(t), days = holdDays(t);
   var got = tradeResult(t), v = tradeVerdict(t);
-  var risk = t.entry - t.stop;
-  var riskMoney = risk && t.qty ? Math.abs(risk * t.qty) : null;
+  var risk = Math.abs(t.entry - t.stop);
+  var riskMoney = risk && t.qty ? risk * t.qty : null;
 
   var h = '<div class="db-head">' +
     '<h2>' + esc(t.s) + '</h2>' +
@@ -2193,7 +2194,8 @@ function openDebrief(id) {
 
   h += '<div class="db-grid">' +
     dbCell('R סופי', cr != null ? (cr > 0 ? '+' : '') + num(cr, 2) + 'R' : '—', cls(cr)) +
-    dbCell('MFE', mr != null ? '+' + num(mr, 1) + 'R' : '—', 'pos') +
+    dbCell('MFE', mr != null ? (mr > 0 ? '+' : '') + num(mr, 1) + 'R' : '—',
+      mr != null && mr > 0 ? 'pos' : '') +
     dbCell('R ליעד', tr != null ? num(tr, 1) + 'R' : '—') +
     dbCell('ניצול יעד', eff != null ? Math.round(eff * 100) + '%' : '—',
       eff != null && eff >= 0.75 ? 'pos' : eff != null && eff < 0.35 ? 'neg' : '') +
