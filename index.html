@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=cdd015e39c">
+<link rel="stylesheet" href="style.css?v=17b9cfa280">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -22,6 +22,32 @@
     document.getElementById('themeColor').content =
       getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
   } catch (e) {}
+  // Home-screen iOS can size the viewport shorter than the screen it draws on;
+  // measure the shortfall so bottom-anchored bars reach the real bottom edge.
+  (function () {
+    function fit() {
+      var gap = 0;
+      var standalone = navigator.standalone === true ||
+        (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+      if (standalone) {
+        var p = document.createElement('div');
+        p.style.cssText = 'position:fixed;top:0;bottom:0;width:0;visibility:hidden;pointer-events:none';
+        document.documentElement.appendChild(p);
+        var vh = p.getBoundingClientRect().height;
+        p.remove();
+        var portrait = window.innerHeight >= window.innerWidth;
+        var full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+        gap = Math.round(full - vh);
+        if (gap < 0 || gap > 100) gap = 0;
+      }
+      document.documentElement.style.setProperty('--vp-gap', gap + 'px');
+    }
+    fit();
+    addEventListener('resize', fit);
+    addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+    addEventListener('pageshow', fit);
+    document.addEventListener('DOMContentLoaded', fit);
+  })();
 </script>
 </head>
 <body>

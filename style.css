@@ -129,18 +129,15 @@ button { cursor: pointer; }
 .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
 [hidden] { display: none !important; }
 
-/* Standalone (Add to Home Screen) iOS apps sometimes resolve
-   safe-area-inset-bottom to 0 even though the home-indicator gesture
-   bar still reserves real space, leaving an uncolored gap below the
-   tab bar. Force a minimum reserve only in that display mode. */
-:root { --safe-b: env(safe-area-inset-bottom); }
-@media (display-mode: standalone) {
-  :root { --safe-b: max(env(safe-area-inset-bottom), 24px); }
-}
+/* --vp-gap: how far the fixed-position viewport stops short of the real
+   screen bottom. iOS home-screen apps with a black-translucent status bar
+   draw from y=0 but size the viewport as screen minus status bar; set
+   from the head script, 0 everywhere else. */
+:root { --safe-b: env(safe-area-inset-bottom); --vp-gap: 0px; }
 
 .app {
   position: fixed; inset: 0;
-  bottom: calc(var(--tab-h) + var(--safe-b));
+  bottom: calc(var(--tab-h) + var(--safe-b) - var(--vp-gap));
   max-width: 640px; margin: 0 auto;
   overflow: hidden;
 }
@@ -541,7 +538,7 @@ button { cursor: pointer; }
 
 /* ---------------------------------------------------------------- tab bar */
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  position: fixed; left: 0; right: 0; bottom: calc(-1 * var(--vp-gap)); z-index: 20;
   display: flex; justify-content: space-around;
   height: calc(var(--tab-h) + var(--safe-b));
   padding: 8px 8px var(--safe-b);
@@ -566,7 +563,7 @@ button { cursor: pointer; }
 /* ---------------------------------------------------------------- toast & modal */
 .toast {
   position: fixed; left: 50%; z-index: 40;
-  bottom: calc(var(--tab-h) + var(--safe-b) + 16px);
+  bottom: calc(var(--tab-h) + var(--safe-b) + 16px - var(--vp-gap));
   transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
   background: var(--ink); color: var(--bg);
   padding: 12px 16px; border-radius: 14px; font-weight: 600; font-size: .9375rem;
@@ -576,7 +573,7 @@ button { cursor: pointer; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 .modal-update {
-  position: fixed; inset: 0; z-index: 50; display: grid; place-items: end center;
+  position: fixed; inset: 0; bottom: calc(-1 * var(--vp-gap)); z-index: 50; display: grid; place-items: end center;
   background: rgba(0, 0, 0, .45); padding: 16px;
   padding-bottom: calc(16px + var(--safe-b));
 }
