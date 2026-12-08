@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fetch the home screen's ticker quotes on a runner and write data/tickers.json.
 
-Why this exists, established by probe_cors_proxies.py and probe_server_quotes.py
-rather than assumed:
+Why this exists, established by probe scripts (since deleted) rather than
+assumed:
 
   - Yahoo sets no CORS headers, so the page can only reach it through public
     CORS proxies. All three the app knows about failed at once (two timed out,
@@ -13,8 +13,7 @@ rather than assumed:
     readable, which is the distinction that cost two failed attempts.
   - Stooq refuses runners outright (404, or an HTML page instead of CSV).
 
-What is left is the shape the screener already uses and that has never failed:
-fetch on a runner, commit the result, let the page read it same-origin. No
+What is left: fetch on a runner, commit the result, let the page read it same-origin. No
 CORS involved anywhere.
 
 Nasdaq quotes stocks and ETFs but no index level, forex pair or futures
@@ -55,7 +54,7 @@ FETCH_DELAY = 0.25
 def watched_symbols():
     """Everything the phone shows a live price for, from the file it syncs.
 
-    The app writes its alerts, watchlist and open positions into
+    The app writes its alerts, charted symbols and open positions into
     data/alerts.json - the same file the alert checker reads - and those are
     the only symbols it ever shows a price for. SPY and QQQ ride along for
     the daily summary, which names them.
@@ -75,7 +74,7 @@ def watched_symbols():
     for a in (raw.get("alerts") or []):
         if isinstance(a, dict):
             add(a.get("s"))
-    for w in (raw.get("watch") or []):
+    for w in (raw.get("charts") or []):
         add(w)
     for pos in (raw.get("positions") or []):
         if isinstance(pos, dict):

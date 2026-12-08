@@ -38,7 +38,6 @@ TICKERS = os.path.join(DATA, "tickers.json")
 # fires on is the same number the app is showing.
 TICKERS_MAX_AGE = 20 * 60      # seconds; older than this and it is refetched
 
-MOVE_PCT = 3.0                 # a day's move worth interrupting someone for
 REPORT_HOUR = 17               # local Israel time
 REPORT_TZ = "Asia/Jerusalem"
 
@@ -166,32 +165,8 @@ def load_json(path, default):
         return default
 
 
-# An alert can be anchored to a level that moves instead of to a fixed price:
-# the 52-week extremes and the moving averages. It is stored as the level's
-# name and resolved here, from the nightly snapshot, on every run - so "tell
-# me when it breaks its 52-week high" keeps meaning that as the high moves.
-SCREENER = os.path.join(DATA, "screener.json")
-LEVEL_FIELDS = ("hi52", "lo52", "ma50", "ma150", "ma200")
-LEVEL_LABEL = {"hi52": "שיא 52 שבועות", "lo52": "שפל 52 שבועות",
-               "ma50": "ממוצע 50", "ma150": "ממוצע 150", "ma200": "ממוצע 200"}
-LEVELS = {}          # {symbol: {field: price}}; filled by main()
-
-
-def load_levels():
-    out = {}
-    for row in (load_json(SCREENER, {}).get("rows") or []):
-        t = row.get("t") or {}
-        vals = {k: float(t[k]) for k in LEVEL_FIELDS
-                if isinstance(t.get(k), (int, float))}
-        if vals:
-            out[str(row.get("s") or "").upper()] = vals
-    return out
-
-
 def alert_key(a):
-    # A level alert's price moves nightly, so keying on it would make the
-    # alert forget it had already fired every time the level shifted.
-    return f"{a['s']}|{a['d']}|{a.get('lvl') or a['p']}"
+    return f"{a['s']}|{a['d']}|{a['p']}"
 
 
 def watch_list(raw):
@@ -287,25 +262,16 @@ def normalise(raw):
         if not sym or d not in ("above", "below"):
             continue
 
-        lvl = a.get("lvl")
-        if lvl in LEVEL_FIELDS:
-            # Resolved once, here, so fired() and rearmed() below never need
-            # to know a level alert from a fixed-price one.
-            p = LEVELS.get(sym, {}).get(lvl)
-            if p is None or p <= 0:
-                log(f"    skipping {sym} {d} {lvl}: no such level in the "
-                    f"snapshot")
-                continue
-            out.append({"s": sym, "d": d, "p": p, "lvl": lvl})
-            continue
-
         try:
             p = float(a.get("p"))
         except (TypeError, ValueError):
             continue
         if p <= 0:
             continue
-        out.append({"s": sym, "d": d, "p": p})
+        # What the app calls this alert: a setup's entry, a trade's stop or
+        # target. Named in the notification so it says what to do.
+        m = str(a.get("m") or "").strip()[:40]
+        out.append({"s": sym, "d": d, "p": p, "m": m})
     return out
 
 
@@ -529,11 +495,6 @@ def main():
 
     sess = session()
 
-    # Before load_user, which resolves every level alert against this.
-    global LEVELS
-    LEVELS = load_levels()
-    log(f"    levels for {len(LEVELS)} symbols")
-
     raw = load_json(ALERTS, {})
     # A one-element list, so the loop below reads the same as it always has.
     users = [load_user(raw, topic)]
@@ -618,14 +579,11 @@ def main():
             note = ""
             if sources.get(a["s"]) == "close":
                 note = "\n(מחיר סגירה אחרון — לא ציטוט חי)"
-            # A level alert names the level; the bare number would not say
-            # which of a dozen 52-week highs it was.
-            what = LEVEL_LABEL.get(a.get("lvl"), "")
+            what = a.get("m") or ""
             ok = notify(
                 user["topic"],
-                f"{a['s']} {what}" if what else f"{a['s']} {a['p']:g}$",
-                f"{a['s']} {word} {what + ' — ' if what else ''}"
-                f"${a['p']:g}\nכעת ${price:,.2f}{note}",
+                f"{a['s']} · {what}" if what else f"{a['s']} {a['p']:g}$",
+                f"{a['s']} {word} ${a['p']:g}\nכעת ${price:,.2f}{note}",
                 [tag],
                 args.dry_run,
             )
@@ -637,37 +595,6 @@ def main():
             else:
                 # Deliberately not recorded as fired, so the next run tries
                 # again rather than treating an undelivered alert as delivered.
-                failed += 1
-
-        # --- a big day, for anything on the watchlist ----------------------
-        for sym in user["watch"]:
-            pct = pcts.get(sym)
-            price = prices.get(sym)
-            if pct is None or price is None:
-                continue
-            if abs(pct) < MOVE_PCT:
-                continue
-            # Keyed by the day, so one move is one notification however many
-            # times the checker runs while the stock stays up there.
-            key = f"move|{sym}|{today}"
-            if key in state:
-                continue
-            up = pct >= 0
-            ok = notify(
-                user["topic"],
-                f"{sym} {pct:+.1f}%",
-                f"{sym} {'זינקה' if up else 'צנחה'} {abs(pct):.1f}% היום\n"
-                f"כעת ${price:,.2f}",
-                ["chart_with_upwards_trend" if up
-                 else "chart_with_downwards_trend"],
-                args.dry_run,
-            )
-            if ok:
-                sent += 1
-                state[key] = {"fired": now, "pct": pct}
-                changed = True
-                log(f"    MOVED {sym} {pct:+.2f}%")
-            else:
                 failed += 1
 
         # --- earnings coming up, for anything held or watched --------------
@@ -689,7 +616,7 @@ def main():
                 user["topic"],
                 f"{sym} מדווחת {when_word}",
                 f"{sym} מדווחת רבעון {when_word}{session_word}\n"
-                f"{'יש לך פוזיציה פתוחה' if sym in held else 'ברשימת המעקב שלך'}"
+                f"{'יש לך פוזיציה פתוחה' if sym in held else 'יש לך סטאפ פתוח'}"
                 f"{eps_line}",
                 ["loudspeaker"],
                 args.dry_run,
