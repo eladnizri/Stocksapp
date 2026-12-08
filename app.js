@@ -12,10 +12,21 @@
 
 var $ = function (s) { return document.querySelector(s); };
 
+/* Stops a second tap landing while the first is still being handled. A
+   double tap on "הוסף התראה" used to add the alert twice, and on "חבר" it
+   sent two token checks. Re-enabled on a timer rather than in a callback, so
+   a handler that throws cannot leave the button dead. */
+function busy(btn, ms) {
+  if (!btn || btn.tagName !== 'BUTTON') return false;
+  if (btn.disabled) return true;
+  btn.disabled = true;
+  setTimeout(function () { btn.disabled = false; }, ms || 700);
+  return false;
+}
+
 var LS = {
   alerts: 'sa_alerts',
   snap: 'sa_snap',
-  proxy: 'sa_proxy',
   /* A GitHub token, so the app can write the alert list into the repo the
      scheduled checker reads. It stays on this device and is never sent
      anywhere but api.github.com. */
@@ -28,17 +39,15 @@ var LS = {
   risk: 'sa_risk',
   watch: 'sa_watch',
   folds: 'sa_folds',
-  /* Last known index/mini-ticker quotes, so a reload during a proxy outage
-     paints real numbers instead of a bare skeleton. */
-  tk: 'sa_tk',
-  /* The quote endpoint from worker/quotes.js, once it has been deployed.
-     Kept as a setting rather than baked in so the URL is the deployer's, and
-     so the app still runs - on the repo file plus whatever the public
-     proxies manage - before one exists. */
+  /* A Finnhub key, or a worker/quotes.js endpoint. Kept as a setting rather
+     than baked in so the URL is the deployer's. Without one the app runs on
+     data/tickers.json alone, which the runner rebuilds every fifteen
+     minutes. */
   api: 'sa_api',
   /* Set once the walkthrough has been seen, so it opens itself exactly once,
      on a fresh install. */
-  guide: 'sa_guide'
+  guide: 'sa_guide',
+  setups: 'sa_setups'
 };
 
 var store = {
@@ -104,105 +113,6 @@ function bandColor(v) {
   return 'var(--loss)';
 }
 
-/* ------------------------------------------------------------- transport */
-var PROXIES = [
-  function (u) { return u; },
-  function (u) { return 'https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u); },
-  function (u) { return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u); },
-  function (u) { return 'https://corsproxy.io/?url=' + encodeURIComponent(u); }
-];
-var bestProxy = parseInt(store.get(LS.proxy, 0), 10) || 0;
-
-/* How long a candidate proxy gets before the next one starts alongside it,
-   without waiting to see whether the first one fails. */
-var HEDGE_MS = 1500;
-
-/* Yahoo sets no CORS headers for browsers, so this goes through a public
-   CORS proxy. Trying them one at a time - wait out the full timeout, then
-   try the next - was the actual cause of a two-minute wait for one number:
-   any proxy having a slow day (overloaded, rate-limiting, just far away)
-   made every request behind it in the queue pay that same timeout before
-   getting a turn. Racing them instead - start the next candidate on a timer
-   regardless of whether the current one has answered, take whichever
-   responds first, abort the rest - bounds the wait to whichever proxy is
-   actually fastest right now, not the sum of every dead one tried first. */
-function fetchRaw(url, timeoutMs) {
-  timeoutMs = timeoutMs || 6000;
-  var order = [bestProxy];
-  for (var i = 0; i < PROXIES.length; i++) if (i !== bestProxy) order.push(i);
-
-  return new Promise(function (resolve, reject) {
-    var settled = false;
-    var controllers = [];
-    var started = {};
-    var pending = order.length;
-
-    function tryAt(idx) {
-      if (idx >= order.length || settled || started[idx]) return;
-      started[idx] = true;
-      var pi = order[idx];
-      var ctrl = new AbortController();
-      controllers.push(ctrl);
-      var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
-
-      fetch(PROXIES[pi](url), { cache: 'no-store', signal: ctrl.signal })
-        .then(function (r) {
-          clearTimeout(timer);
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.text();
-        })
-        .then(function (txt) {
-          if (settled) return;
-          settled = true;
-          if (pi !== bestProxy) { bestProxy = pi; store.set(LS.proxy, pi); }
-          controllers.forEach(function (c) { c.abort(); });   // stop the losers
-          resolve(txt);
-        })
-        .catch(function () {
-          clearTimeout(timer);
-          pending--;
-          if (settled) return;
-          if (pending === 0) { reject(new Error('כל המקורות נכשלו')); return; }
-          tryAt(idx + 1);   // this one is done failing - no reason to also wait out its hedge timer
-        });
-
-      if (idx + 1 < order.length) {
-        setTimeout(function () { tryAt(idx + 1); }, HEDGE_MS);
-      }
-    }
-    tryAt(0);
-  });
-}
-
-function yahooQuote(sym) {
-  /* The _ param is not for Yahoo, it is for the proxies in front of it.
-     fetchRaw asks the browser for no-store, but that only governs our hop to
-     the proxy - codetabs and allorigins cache by target URL, and with a fixed
-     URL they will happily replay this morning's quote all afternoon. */
-  var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' +
-    encodeURIComponent(sym) + '?interval=1d&range=1d&_=' + Date.now();
-  /* Shorter than fetchRaw's own default: this chain tries up to four proxies
-     in sequence on failure, so a slow one should be abandoned quickly rather
-     than making every caller wait 8s per hop before the next gets a turn. */
-  return fetchRaw(url, 6000).then(function (txt) {
-    var d = JSON.parse(txt);
-    var r = d && d.chart && d.chart.result && d.chart.result[0];
-    if (!r || !r.meta) throw new Error('אין נתונים');
-    var m = r.meta;
-    var price = m.regularMarketPrice;
-    var prev = m.chartPreviousClose != null ? m.chartPreviousClose : m.previousClose;
-    return {
-      price: price,
-      prev: prev,
-      chg: price != null && prev ? price - prev : null,
-      chgPct: price != null && prev ? ((price - prev) / prev) * 100 : null,
-      cur: m.currency || 'USD',
-      state: m.marketState || '',
-      name: m.longName || m.shortName || ''
-    };
-  });
-}
-
 /* ---------------------------------------------------------- quote client */
 /* One place every live price in the app comes from.
  *
@@ -227,8 +137,6 @@ function yahooQuote(sym) {
  * key from anyone. With neither configured the app falls back to the repo
  * file, exactly as before. */
 
-var FOREX_SYMS = { 'USDILS=X': ['USD', 'ILS'] };
-
 /* Either a Worker URL or a Finnhub key, told apart by shape rather than by
    asking the person to declare which one they pasted. A key cannot begin
    with https:// and a URL always does. */
@@ -239,12 +147,6 @@ function quoteSource() {
     return { kind: 'worker', url: v.replace(/\/+$/, '') };
   }
   return { kind: 'finnhub', key: v };
-}
-
-/* The worker URL specifically - call sites that batch through /q. */
-function quoteApi() {
-  var src = quoteSource();
-  return src.kind === 'worker' && /^https:\/\//.test(src.url) ? src.url : '';
 }
 
 function hasQuoteSource() {
@@ -264,46 +166,6 @@ function getJson(url, ms) {
       return r.json();
     })
     .catch(function (e) { clearTimeout(timer); throw e; });
-}
-
-/* USD/ILS from Frankfurter. Keyless, CORS-enabled, and the only source in the
-   app that needs no setup whatsoever - so this tile works on a fresh install
-   before anything has been configured. It quotes one rate a day rather than
-   tick by tick, which for a shekel reference is all anyone reads it for. */
-/* Three keyless providers, tried in order rather than raced: this tile is
-   cosmetic (a reference rate, not something anyone trades on), so there is no
-   reason to spend three requests when the first one usually answers. Only
-   one provider being blocked on a given network - which is what happened
-   here, Frankfurter alone came back empty for one user while it answered
-   every probe run from GitHub - should not leave the tile permanently dark. */
-var FOREX_PROVIDERS = [
-  function (a, b) {
-    return getJson('https://api.frankfurter.app/latest?from=' + a + '&to=' + b, 6000)
-      .then(function (d) { return d && d.rates && d.rates[b]; });
-  },
-  function (a, b) {
-    return getJson('https://open.er-api.com/v6/latest/' + a, 6000)
-      .then(function (d) { return d && d.rates && d.rates[b]; });
-  },
-  function (a, b) {
-    return getJson('https://api.exchangerate-api.com/v4/latest/' + a, 6000)
-      .then(function (d) { return d && d.rates && d.rates[b]; });
-  }
-];
-
-function forexQuote(sym) {
-  var pair = FOREX_SYMS[sym];
-  if (!pair) return Promise.resolve(null);
-  var chain = Promise.resolve(null);
-  FOREX_PROVIDERS.forEach(function (get) {
-    chain = chain.then(function (v) {
-      if (v != null) return v;
-      return get(pair[0], pair[1]).catch(function () { return null; });
-    });
-  });
-  return chain.then(function (v) {
-    return v == null ? null : { p: v, c: null, n: pair[0] + '/' + pair[1] };
-  });
 }
 
 /* One symbol from Finnhub. c is the last price and dp the day's percent; a
@@ -327,15 +189,8 @@ function quoteMany(syms) {
   if (!list.length) return Promise.resolve({});
   var src = quoteSource();
 
-  /* Split off anything with a keyless source of its own, so it resolves even
-     when nothing at all has been set up. */
-  var forex = list.filter(function (s) { return FOREX_SYMS[s]; });
-  var rest = list.filter(function (s) { return !FOREX_SYMS[s]; });
-  if (src.kind === 'worker') { forex = []; rest = list; }
-
-  var jobs = [Promise.all(forex.map(function (s) {
-    return forexQuote(s).then(function (q) { return [s, q]; });
-  }))];
+  var rest = list;
+  var jobs = [];
 
   if (src.kind === 'worker' && rest.length) {
     var chunks = [];
@@ -356,8 +211,7 @@ function quoteMany(syms) {
     /* Finnhub carries stocks and ETFs. It has no index feed on the free tier,
        so ^VIX is left without an answer rather than filled with something
        that is not the VIX. */
-    var wanted = rest.filter(function (s) { return !/[\^]/.test(s); })
-                     .slice(0, FINNHUB_MAX);
+    var wanted = rest.slice(0, FINNHUB_MAX);
     jobs.push(Promise.all(wanted.map(function (s) {
       return finnhubQuote(s, src.key).then(function (q) { return [s, q]; });
     })));
@@ -389,7 +243,11 @@ function toQuote(q) {
    nothing is configured, so a device that has not been set up still shows
    whatever the proxies can manage. */
 function liveQuote(sym) {
-  if (!hasQuoteSource()) return yahooQuote(sym);
+  /* Nothing configured: the card already shows the runner's price for this
+     symbol, which is at most fifteen minutes old. There is no second source
+     to try - the public CORS proxies that used to stand in here were
+     unreliable enough that the project's own probes said so. */
+  if (!hasQuoteSource()) return Promise.reject(new Error('אין מקור חי'));
   return quoteMany([sym]).then(function (all) {
     var q = toQuote(all[sym]);
     if (q) return q;
@@ -445,6 +303,19 @@ function reduced() {
    simply has no vibrate - the guard makes that a no-op rather than a throw. */
 function haptic(ms) {
   try { if (navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) {}
+}
+
+var TOAST_T = 0;
+function toast(msg) {
+  clearTimeout(TOAST_T);
+  var el = document.getElementById('toast');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'toast'; el.className = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  TOAST_T = setTimeout(function () { el.classList.remove('show'); }, 2200);
 }
 
 /* Replays the card stagger on the page being entered. The class has to come
@@ -549,6 +420,7 @@ function closeSheet() {
   sh.style.transform = '';
   document.body.style.overflow = '';
   CUR = null;
+  SETUP_OPEN = false;
   if (sheetTimer) clearTimeout(sheetTimer);
   // Kept in step with the .modal-sheet transition duration in the stylesheet.
   sheetTimer = setTimeout(function () {
@@ -571,7 +443,8 @@ document.addEventListener('keydown', function (e) {
  * about, a trade is money at stake, and this is neither. */
 function watchlist() { return store.get(LS.watch, []); }
 
-function addWatch(sym) {
+function addWatch(sym, btn) {
+  if (busy(btn)) return;
   var el = $('#w-sym');
   sym = (sym || (el && el.value) || '').trim().toUpperCase();
   if (!sym) return;
@@ -583,12 +456,14 @@ function addWatch(sym) {
   checkAlerts(false);
   queueSync();          // the runner prices whatever is on this list
   haptic(10);
+  toast(sym + ' נוספה למעקב');
 }
 
 function removeWatch(sym) {
   store.set(LS.watch, watchlist().filter(function (s) { return s !== sym; }));
   renderWatchlist();
   queueSync();
+  toast(sym + ' הוסרה מהמעקב');
 }
 
 function inWatchlist(sym) { return watchlist().indexOf(sym) >= 0; }
@@ -661,6 +536,21 @@ function runSheetIntro(animate) {
  * is price from the levels that matter". What is left is what a swing is
  * actually read against: the live price, the moving averages and the 52-week
  * extremes with the distance to each, volatility, and the next report date. */
+function tvChart(sym) {
+  return '<div class="tv-wrap"><iframe class="tv-frame" ' +
+    'src="https://s.tradingview.com/widgetembed/?hideideas=1&overrides=%7B%7D' +
+    '&enabled_features=%5B%5D&disabled_features=%5B%5D&locale=he_IL' +
+    '&utm_source=stocksapp&utm_medium=widget' +
+    '&symbol=' + encodeURIComponent(sym) +
+    '&interval=D&timezone=exchange&theme=light&style=1' +
+    '&hide_top_toolbar=1&hide_legend=1&save_image=0' +
+    '&hide_volume=0&allow_symbol_change=0' +
+    '&calendar=0&hide_side_toolbar=1&studies=%5B%5D' +
+    '&width=100%25&height=100%25"' +
+    ' frameborder="0" allowtransparency="true" scrolling="no"' +
+    ' loading="lazy"></iframe></div>';
+}
+
 function openSymbol(sym) {
   sym = (sym || '').trim().toUpperCase();
   if (!sym) return;
@@ -725,14 +615,29 @@ function renderSymbolCard(sym, row, quote) {
       earningsLine(row && row.er) +
     '</div></div>';
 
+  html += tvChart(sym);
+
   if (pos) html += '<div class="card">' +
-    '<div class="card-h"><span>הסוונג שלך</span>' +
+    '<div class="card-h"><span>הסווינג שלך</span>' +
       '<span class="sub">' + esc(pos.tag || 'פתוח') + '</span></div>' +
     tradeCardHtml(pos) + '</div>';
 
   html += renderLevels(t, price);
   html += renderSwingStats(t);
   html += renderAlertBox(sym, price);
+
+  var existingSetup = null;
+  waitingSetups().forEach(function (s) { if (s.s === sym) existingSetup = s; });
+
+  if (SETUP_OPEN) {
+    html += setupFormHtml(sym);
+  } else if (existingSetup) {
+    html += '<div class="card"><div class="card-h"><span>סטאפ בהמתנה</span></div>' +
+      setupCardHtml(existingSetup) + '</div>';
+  } else if (!pos) {
+    html += '<div class="card" style="text-align:center;padding:14px">' +
+      '<button class="btn ghost" onclick="openSetupForm()">הכן סטאפ</button></div>';
+  }
 
   if (!row) {
     html += '<div class="card"><div class="msg">אין רמות שמורות ל־' + esc(sym) +
@@ -904,6 +809,7 @@ function saveAlert(sym, price, dir, lvl) {
   renderAlerts();
   checkAlerts(true);
   queueSync();
+  toast('התראה נוספה ל-' + sym);
 }
 
 /* An alert is identified by what it is - symbol, direction, level - rather
@@ -939,6 +845,20 @@ function alertPrice(a) {
    different alert every night when its level moves. */
 function alertKey(a) { return a.s + '|' + a.d + '|' + (a.lvl || a.p); }
 
+/* A level far enough from the price to look like a typo asks once, inline.
+   Cleared as soon as anything about the alert changes. */
+var PENDING_FAR = null;
+
+/* Messages about the alert form belong under the form, not in the card's
+   header counter where they used to go - that is a different part of the
+   screen and the next render wiped them. */
+function alertNote(msg, kind) {
+  var el = $('#a-note');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'fld-err' + (kind === 'warn' ? ' warn' : '');
+}
+
 /* A level needs no price typed in, and a typed price is meaningless once one
    is chosen. */
 function onAlertLevel() {
@@ -948,27 +868,28 @@ function onAlertLevel() {
   if (lvl) px.value = '';
 }
 
-function addAlert() {
+function addAlert(btn) {
+  if (busy(btn)) return;
   var sym = ($('#a-sym').value || '').trim().toUpperCase();
   var dir = $('#a-dir').value;
   var lvl = $('#a-lvl').value;
-  var note = $('#alertCount');
-  if (!sym) { note.textContent = 'צריך סימבול'; return; }
+  if (!sym) { alertNote('צריך סימבול'); return; }
 
   var price;
   if (lvl) {
     price = levelPrice(sym, lvl);
     if (price == null) {
-      note.textContent = 'אין ' + ALERT_LEVELS[lvl] + ' ל־' + sym +
-        ' — הוסף אותה למעקב והרמות יגיעו בסריקה הבאה';
+      alertNote('אין ' + ALERT_LEVELS[lvl] + ' ל־' + sym +
+        ' — הוסף אותה למעקב והרמות יגיעו בסריקה הבאה');
       return;
     }
     // Only one alert per level per direction: two would be the same alert.
     var same = store.get(LS.alerts, []).some(function (a) {
       return a.s === sym && a.d === dir && a.lvl === lvl;
     });
-    if (same) { note.textContent = 'ההתראה הזו כבר קיימת'; return; }
+    if (same) { alertNote('ההתראה הזו כבר קיימת'); return; }
     saveAlert(sym, price, dir, lvl);
+    alertNote('');
     $('#a-sym').value = '';
     $('#a-lvl').value = '';
     onAlertLevel();
@@ -977,7 +898,7 @@ function addAlert() {
 
   price = parseFloat($('#a-price').value);
   if (!price || isNaN(price) || price <= 0) {
-    note.textContent = 'צריך מחיר';
+    alertNote('צריך מחיר');
     return;
   }
 
@@ -992,7 +913,7 @@ function addAlert() {
     }
   });
   if (near) {
-    note.textContent = 'כבר יש התראה על ' + money(near.p) + ' — קרוב מדי';
+    alertNote('כבר יש התראה על ' + money(near.p) + ' — קרוב מדי');
     return;
   }
 
@@ -1007,12 +928,19 @@ function addAlert() {
   }
   var far = now != null &&
     ((dir === 'above' && price > now * 3) || (dir === 'below' && price < now / 3));
-  if (far && !confirm(sym + ' נסחרת סביב ' + money(now) + '. להגדיר התראה על ' +
-                      money(price) + '?')) {
+  /* Asked on the page rather than in a browser dialog, and only once: the
+     second tap on the same symbol, direction and price goes through. */
+  var token = sym + '|' + dir + '|' + price;
+  if (far && PENDING_FAR !== token) {
+    PENDING_FAR = token;
+    alertNote(sym + ' נסחרת סביב ' + money(now) + '. לחץ שוב על ' +
+              '"הוסף התראה" כדי להגדיר אותה על ' + money(price) + '.', 'warn');
     return;
   }
+  PENDING_FAR = null;
 
   saveAlert(sym, price, dir);
+  alertNote('');
   $('#a-sym').value = '';
   $('#a-price').value = '';
 }
@@ -1023,6 +951,7 @@ function removeAlert(key) {
   }));
   renderAlerts();
   queueSync();
+  toast('התראה הוסרה');
 }
 
 /* Last known price per alerted symbol. Seeded from the snapshot so a row
@@ -1060,13 +989,14 @@ function renderAlerts() {
     /* An alert belonging to a trade is that trade's stop or target. Deleting
        it here used to remove the protection silently and nothing put it back,
        so it is shown as owned and is removed by closing the trade instead. */
-    var owned = !!a.tid;
-    var kind = a.kind === 'stop' ? 'סטופ' : a.kind === 'target' ? 'יעד' : '';
+    var owned = !!(a.tid || a.sid);
+    var kind = a.kind === 'stop' ? 'סטופ' : a.kind === 'target' ? 'יעד'
+      : a.kind === 'setup' ? 'כניסת סטאפ' : '';
     return '<div class="alert ' + (hit ? 'on' : '') + '">' +
       '<div class="a-main">' +
         '<div class="a-top">' +
           '<span class="sym">' + esc(a.s) + '</span>' +
-          (owned ? '<span class="badge own">' + kind + ' סוונג</span>' : '') +
+          (owned ? '<span class="badge own">' + (a.sid ? kind : kind + ' סווינג') + '</span>' : '') +
           (hit ? '<span class="badge">הופעלה</span>' : '') +
           '<span class="pr">' + (now == null ? '…' : money(now)) + '</span>' +
         '</div>' +
@@ -1079,7 +1009,7 @@ function renderAlerts() {
       '</div>' +
       (owned
         ? '<button class="x" onclick="goTab(\'trades\')" ' +
-          'aria-label="לסוונגים">›</button>'
+          'aria-label="לסווינגים">›</button>'
         : '<button class="x" onclick="removeAlert(\'' + esc(alertKey(a)) +
           '\')" aria-label="מחק">✕</button>') +
       '</div>';
@@ -1158,11 +1088,8 @@ function freshenWatched(force) {
 function startPricePolling() {
   setInterval(function () {
     if (document.hidden) return;
-    /* The indices were never in this loop at all - only symbols you had put
-       on a list were. That is why the home screen sat still through the
-       opening bell while the trade cards moved. */
-    if (currentTab() === 'home') loadTickers(false);
     if (watchedSymbols().length) checkAlerts(false);
+    paintMarketState();
   }, PRICE_TTL);
 
   document.addEventListener('visibilitychange', function () {
@@ -1171,8 +1098,8 @@ function startPricePolling() {
        picked up after it. The interval above does not run while the app is
        suspended, so without this it would show whatever it had at the moment
        it went to sleep. */
-    loadTickers(false);
     checkAlerts(false);
+    paintMarketState();
   });
 }
 
@@ -1199,6 +1126,12 @@ function trades() { return store.get(LS.trades, []); }
 function setTrades(v) { store.set(LS.trades, v); }
 function openTrades() {
   return trades().filter(function (t) { return t.status !== 'closed'; });
+}
+
+function setups() { return store.get(LS.setups, []); }
+function setSetups(v) { store.set(LS.setups, v); }
+function waitingSetups() {
+  return setups().filter(function (s) { return s.status === 'waiting'; });
 }
 
 function riskCfg() {
@@ -1249,6 +1182,7 @@ function paintTagList() {
   if (!el) return;
   var seen = {};
   trades().forEach(function (t) { if (t.tag) seen[t.tag] = 1; });
+  setups().forEach(function (s) { if (s.tag) seen[s.tag] = 1; });
   el.innerHTML = Object.keys(seen).sort().map(function (t) {
     return '<option value="' + esc(t) + '">';
   }).join('');
@@ -1325,7 +1259,7 @@ function tradeGuard(sym, entry, stop, target) {
       var rr = (target - entry) / risk;
       if (rr < 1.5) {
         out.push(['bad', 'יחס סיכוי/סיכון ' + num(rr, 1) +
-          ':1 — נמוך מדי כדי להצדיק את הסוונג']);
+          ':1 — נמוך מדי כדי להצדיק את הסווינג']);
       } else if (rr < 2) {
         out.push(['warn', 'יחס סיכוי/סיכון ' + num(rr, 1) + ':1 — גבולי']);
       }
@@ -1389,7 +1323,8 @@ function paintGuard() {
   $('#t-guard').innerHTML = guardHtml(g);
 }
 
-function addTrade() {
+function addTrade(btn) {
+  if (busy(btn)) return;
   var sym = ($('#t-sym').value || '').trim().toUpperCase();
   var entry = parseFloat($('#t-entry').value);
   var stop = parseFloat($('#t-stop').value);
@@ -1424,6 +1359,7 @@ function addTrade() {
   resetTradeForm();
   renderTrades();
   haptic(12);
+  toast('סווינג ' + sym + ' נפתח');
 }
 
 /* Every open trade keeps a stop alert and a target alert, so the levels reach
@@ -1443,59 +1379,375 @@ function syncTradeAlerts() {
   queueSync();
 }
 
-function closeTrade(id) {
-  var list = trades();
-  var t = null;
-  for (var i = 0; i < list.length; i++) if (list[i].id === id) t = list[i];
-  if (!t) return;
-  var live = ALERT_PRICES[t.s];
-  var val = prompt('מחיר יציאה ל־' + t.s + ':',
-                   live != null ? live.toFixed(2) : '');
-  if (val === null) return;
-  var exit = parseFloat(val);
-  if (isNaN(exit)) return;
-  t.status = 'closed';
-  t.exit = exit;
-  t.closed = new Date().toISOString().slice(0, 10);
-  setTrades(list);
-  syncTradeAlerts();
-  renderTrades();
+/* ------------------------------------------------- setups ----------------- */
+
+var SETUP_OPEN = false;
+
+function setupFormHtml(sym) {
+  var row = SNAP_BY_SYM[sym] || null;
+  var t = (row && row.t) || {};
+  var price = (LIVE.q && LIVE.q.price != null) ? LIVE.q.price
+    : (ALERT_PRICES[sym] != null ? ALERT_PRICES[sym] : t.price);
+  var sug = price ? suggestLevels(sym, price) : null;
+
+  var stop = sug ? sug.stop.toFixed(2) : '';
+  var target = sug ? sug.target.toFixed(2) : '';
+  var qty = '';
+  if (sug && price) {
+    var c = riskCfg();
+    if (c.acct && c.pct) {
+      var perShare = price - sug.stop;
+      if (perShare > 0) {
+        var q = Math.floor((c.acct * c.pct / 100) / perShare);
+        if (q > 0) qty = String(q);
+      }
+    }
+  }
+
+  var guard = price ? tradeGuard(sym, price, sug ? sug.stop : NaN, sug ? sug.target : NaN) : [];
+
+  return '<div class="card" id="setupForm">' +
+    '<div class="card-h"><span>סטאפ חדש · ' + esc(sym) + '</span>' +
+      (sug ? '<span class="sub">ATR ' + money(sug.atr) + '</span>' : '') + '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>כניסה</span><input id="su-entry" inputmode="decimal" value="' +
+        (price ? price.toFixed(2) : '') + '" oninput="paintSetupGuard(\'' + esc(sym) + '\')"></label>' +
+      '<label class="fld"><span>סטופ</span><input id="su-stop" inputmode="decimal" value="' + stop +
+        '" oninput="paintSetupGuard(\'' + esc(sym) + '\')"></label>' +
+    '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>יעד</span><input id="su-target" inputmode="decimal" value="' + target +
+        '" oninput="paintSetupGuard(\'' + esc(sym) + '\')"></label>' +
+      '<label class="fld"><span>כמות</span><input id="su-qty" inputmode="decimal" value="' + qty + '"></label>' +
+    '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>סוג סטאפ</span><input id="su-tag" placeholder="פריצה" autocomplete="off" list="setupTags"></label>' +
+    '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>הערה</span><input id="su-note" placeholder="סיבה קצרה" autocomplete="off"></label>' +
+    '</div>' +
+    '<div id="su-guard">' + guardHtml(guard) + '</div>' +
+    '<label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:.85rem;color:var(--ink-2)">' +
+      '<input type="checkbox" id="su-alert" checked> צור התראת כניסה' +
+    '</label>' +
+    '<div class="frow" style="margin-top:2px">' +
+      '<button class="btn" onclick="saveSetup(\'' + esc(sym) + '\',this)">שמור סטאפ</button>' +
+      '<button class="btn ghost" style="max-width:86px" onclick="cancelSetup()">בטל</button>' +
+    '</div></div>';
 }
 
-/* Selling part of a position: take something off at a target and let the rest
-   run, which is the whole reason a target and a trailing stop coexist. */
-function sellPart(id) {
+function paintSetupGuard(sym) {
+  var el = $('#su-guard');
+  if (!el) return;
+  var g = tradeGuard(sym, parseFloat(($('#su-entry') || {}).value),
+                     parseFloat(($('#su-stop') || {}).value),
+                     parseFloat(($('#su-target') || {}).value));
+  el.innerHTML = guardHtml(g);
+}
+
+function openSetupForm() {
+  SETUP_OPEN = true;
+  renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+}
+
+function cancelSetup() {
+  SETUP_OPEN = false;
+  renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+}
+
+function saveSetup(sym, btn) {
+  if (busy(btn)) return;
+  var entry = parseFloat(($('#su-entry') || {}).value);
+  var stop = parseFloat(($('#su-stop') || {}).value);
+  var target = parseFloat(($('#su-target') || {}).value);
+  var qty = parseFloat(($('#su-qty') || {}).value);
+
+  if (isNaN(entry) || isNaN(stop) || entry <= 0) {
+    toast('צריך מחיר כניסה וסטופ'); return;
+  }
+  if (stop >= entry) { toast('הסטופ חייב להיות מתחת לכניסה'); return; }
+
+  var s = {
+    id: Date.now(),
+    s: sym,
+    entry: entry,
+    stop: stop,
+    target: isNaN(target) ? null : target,
+    qty: isNaN(qty) ? null : qty,
+    tag: ($('#su-tag') || {}).value ? ($('#su-tag').value || '').trim() : '',
+    note: ($('#su-note') || {}).value ? ($('#su-note').value || '').trim() : '',
+    status: 'waiting',
+    alertEnabled: !!(($('#su-alert') || {}).checked),
+    createdAt: new Date().toISOString()
+  };
+
+  var list = setups();
+  list.unshift(s);
+  setSetups(list);
+  syncSetupAlerts();
+  SETUP_OPEN = false;
+  renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+  renderSetups();
+  haptic(12);
+  toast('סטאפ ' + sym + ' נשמר');
+}
+
+function syncSetupAlerts() {
+  var alerts = store.get(LS.alerts, []);
+  var kept = alerts.filter(function (a) { return !a.sid; });
+  var made = [];
+  waitingSetups().forEach(function (s) {
+    if (!s.alertEnabled) return;
+    var cur = ALERT_PRICES[s.s];
+    var dir = (cur != null && s.entry < cur) ? 'below' : 'above';
+    made.push({ s: s.s, d: dir, p: s.entry, t: s.id, sid: s.id, kind: 'setup' });
+  });
+  store.set(LS.alerts, kept.concat(made));
+  renderAlerts();
+  queueSync();
+}
+
+function convertSetup(id) {
+  var list = setups();
+  var s = null;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) s = list[i];
+  if (!s) return;
+
+  var tList = trades();
+  tList.unshift({
+    id: Date.now(),
+    s: s.s,
+    entry: s.entry,
+    stop: s.stop,
+    target: s.target,
+    qty: s.qty,
+    opened: new Date().toISOString().slice(0, 10),
+    status: 'open',
+    tag: s.tag,
+    note: s.note,
+    hi: s.entry
+  });
+  setTrades(tList);
+
+  s.status = 'converted';
+  setSetups(list);
+  syncSetupAlerts();
+  syncTradeAlerts();
+  renderTrades();
+  renderSetups();
+  if (CUR === s.s) renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+  haptic(12);
+  toast('סווינג ' + s.s + ' נפתח מסטאפ');
+}
+
+function dismissSetup(id) {
+  var list = setups();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === id) { list[i].status = 'dismissed'; break; }
+  }
+  setSetups(list);
+  syncSetupAlerts();
+  renderSetups();
+  if (CUR) renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+  toast('הסטאפ הוסר');
+}
+
+function deleteSetup(id) {
+  setSetups(setups().filter(function (s) { return s.id !== id; }));
+  syncSetupAlerts();
+  renderSetups();
+  toast('הסטאפ נמחק');
+}
+
+function setupCardHtml(s) {
+  var risk = Math.abs(s.entry - s.stop);
+  var rr = (s.target && risk > 0) ? (s.target - s.entry) / risk : null;
+
+  var lo = s.stop, hi = s.target || (s.entry + risk * TRADE_RR);
+  var entryPos = Math.max(0, Math.min(100, ((s.entry - lo) / (hi - lo)) * 100));
+
+  var riskMoney = (s.qty && risk) ? money(s.qty * risk) : null;
+
+  return '<div class="setup-card">' +
+    '<div class="tr-top">' +
+      '<button class="tr-sym" onclick="openSymbol(\'' + esc(s.s) + '\')">' +
+        esc(s.s) + '</button>' +
+      (s.tag ? '<span class="tr-tag">' + esc(s.tag) + '</span>' : '') +
+      (rr ? '<span class="tr-tag" style="margin-inline-start:auto">R:R ' + num(rr, 1) + ':1</span>' : '') +
+    '</div>' +
+    '<div class="rail">' +
+      '<i class="rail-entry" style="left:' + entryPos + '%"></i>' +
+    '</div>' +
+    '<div class="rail-lb">' +
+      '<span>סטופ ' + money(s.stop) + '</span>' +
+      '<span>כניסה ' + money(s.entry) + '</span>' +
+      '<span>' + (s.target ? 'יעד ' + money(s.target) : 'ללא יעד') + '</span>' +
+    '</div>' +
+    '<div class="setup-meta">' +
+      (s.qty ? s.qty + ' מניות' : '') +
+      (riskMoney ? ' · סיכון ' + riskMoney : '') +
+      (s.alertEnabled ? ' · התראה פעילה' : '') +
+    '</div>' +
+    (s.note ? '<div class="tr-note">' + esc(s.note) + '</div>' : '') +
+    '<div class="frow" style="margin-top:9px">' +
+      '<button class="btn" onclick="convertSetup(' + s.id + ')">פתח סווינג</button>' +
+      '<button class="btn ghost" style="max-width:86px" onclick="dismissSetup(' + s.id + ')">הסר</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderSetups() {
+  var box = $('#setupsList');
+  var cnt = $('#setupCount');
+  if (!box) return;
+  var w = waitingSetups();
+  if (cnt) cnt.textContent = w.length ? w.length + '' : '';
+  if (!w.length) {
+    box.innerHTML = '<div class="msg">אין סטאפים בהמתנה.<br>פתח כרטיס מניה והכן סטאפ.</div>';
+    applyFold('setups', true);
+    return;
+  }
+  box.innerHTML = w.map(setupCardHtml).join('');
+  applyFold('setups', true);
+}
+
+/* Closing and scaling out, inline on the card.
+ *
+ * Both used to be a run of prompt() boxes: one for the quantity, one for the
+ * price. On a phone those are the browser's own dialogs - they cover the
+ * card you are reading the numbers off, they cannot be corrected once
+ * dismissed, and a mistyped exit price is silently accepted. The card opens
+ * a small form instead, next to the levels it is about, with the live price
+ * already filled in. Same shape as the edit mode that was already here. */
+var PANEL = null;       // { id: tradeId, kind: 'close' | 'sell' }
+
+function closeTrade(id) { PANEL = { id: id, kind: 'close' }; paintTrades(); }
+function sellPart(id) { PANEL = { id: id, kind: 'sell' }; paintTrades(); }
+function cancelPanel() { PANEL = null; paintTrades(); }
+
+/* The symbol sheet shows the same card, but it is a third copy of it and may
+   not render a form - two copies of one id in the document is how a field
+   gets read from the panel nobody is looking at. So acting from the sheet
+   takes you to the swings tab, where the live card opens the panel. */
+function sheetAct(kind, id) {
+  closeSheet();
+  goTab('trades');
+  if (kind === 'sell') sellPart(id); else closeTrade(id);
+}
+
+function panelHtml(t) {
+  var live = tradePrice(t);
+  var px = live == null ? '' : live.toFixed(2);
+  var left = openQty(t);
+
+  if (PANEL.kind === 'sell') {
+    if (!t.qty) {
+      return '<div class="panel">' +
+        '<div class="g-row bad"><span class="g-i">!</span><span>' +
+        'כדי למכור חלק צריך שתהיה כמות מניות בסווינג. ערוך אותו והוסף כמות.' +
+        '</span></div>' +
+        '<button class="btn ghost" onclick="cancelPanel()">סגור</button></div>';
+    }
+    var half = Math.floor(left / 2) || left;
+    return '<div class="panel">' +
+      '<div class="panel-t">מכירה חלקית · ' + left + ' מניות פתוחות</div>' +
+      '<div class="frow">' +
+        '<label class="fld"><span>כמות למכירה</span>' +
+          '<input id="p-qty" inputmode="numeric" value="' + half +
+          '" onblur="validatePanel(' + t.id + ')"></label>' +
+        '<label class="fld"><span>מחיר מכירה</span>' +
+          '<input id="p-px" inputmode="decimal" value="' + px +
+          '" onblur="validatePanel(' + t.id + ')"></label>' +
+      '</div>' +
+      '<div class="fld-err" id="p-err"></div>' +
+      '<div class="frow">' +
+        '<button class="btn" id="p-go" onclick="confirmSell(' + t.id +
+          ')">מכור</button>' +
+        '<button class="btn ghost" style="max-width:96px" ' +
+          'onclick="cancelPanel()">בטל</button>' +
+      '</div></div>';
+  }
+
+  return '<div class="panel">' +
+    '<div class="panel-t">סגירת הסווינג' +
+      (left ? ' · ' + left + ' מניות' : '') + '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>מחיר יציאה</span>' +
+        '<input id="p-px" inputmode="decimal" value="' + px +
+        '" onblur="validatePanel(' + t.id + ')"></label>' +
+    '</div>' +
+    '<div class="fld-err" id="p-err"></div>' +
+    '<div class="frow">' +
+      '<button class="btn" id="p-go" onclick="confirmClose(' + t.id +
+        ')">סגור סווינג</button>' +
+      '<button class="btn ghost" style="max-width:96px" ' +
+        'onclick="cancelPanel()">בטל</button>' +
+    '</div></div>';
+}
+
+function findTrade(id) {
+  var list = trades();
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
+/* Checked when a field is left rather than only on submit, so the problem is
+   named while the finger is still near the field that caused it. */
+function validatePanel(id) {
+  var t = findTrade(id);
+  var err = $('#p-err');
+  var go = $('#p-go');
+  if (!t || !err) return true;
+  var msg = '';
+  var px = parseFloat(($('#p-px') || {}).value);
+  if (isNaN(px) || px <= 0) msg = 'צריך מחיר גדול מאפס';
+  if (!msg && PANEL && PANEL.kind === 'sell') {
+    var left = openQty(t);
+    var q = parseFloat(($('#p-qty') || {}).value);
+    if (isNaN(q) || q <= 0) msg = 'צריך כמות גדולה מאפס';
+    else if (q > left) msg = 'יש רק ' + left + ' מניות פתוחות';
+  }
+  err.textContent = msg;
+  if (go) go.disabled = !!msg;
+  return !msg;
+}
+
+function confirmClose(id) {
+  if (!validatePanel(id)) return;
+  var go = $('#p-go');
+  if (go) { if (go.dataset.busy) return; go.dataset.busy = '1'; go.disabled = true; }
   var list = trades();
   var t = null;
   for (var i = 0; i < list.length; i++) if (list[i].id === id) t = list[i];
   if (!t) return;
+  t.status = 'closed';
+  t.exit = parseFloat($('#p-px').value);
+  t.closed = new Date().toISOString().slice(0, 10);
+  setTrades(list);
+  PANEL = null;
+  syncTradeAlerts();
+  renderTrades();
+  haptic(12);
+  toast('סווינג ' + t.s + ' נסגר');
+}
 
+function confirmSell(id) {
+  if (!validatePanel(id)) return;
+  var go = $('#p-go');
+  if (go) { if (go.dataset.busy) return; go.dataset.busy = '1'; go.disabled = true; }
+  var list = trades();
+  var t = null;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) t = list[i];
+  if (!t) return;
+  var qty = parseFloat($('#p-qty').value);
+  var price = parseFloat($('#p-px').value);
   var left = openQty(t);
-  if (!t.qty) {
-    alert('כדי למכור חלק צריך שתהיה כמות מניות בסוונג. ערוך אותו והוסף כמות.');
-    return;
-  }
-  if (left <= 0) return;
-
-  var half = Math.floor(left / 2) || left;   // one share left sells whole
-  var qv = prompt('כמה מניות למכור מתוך ' + left + '?', String(half));
-  if (qv === null) return;
-  var qty = parseFloat(qv);
-  if (isNaN(qty) || qty <= 0) return;
   if (qty > left) qty = left;
-
-  var live = ALERT_PRICES[t.s];
-  var pv = prompt('מחיר מכירה ל־' + t.s + ':',
-                  live != null ? live.toFixed(2) : '');
-  if (pv === null) return;
-  var price = parseFloat(pv);
-  if (isNaN(price) || price <= 0) return;
 
   t.exits = (t.exits || []).concat([{
     qty: qty, price: price, date: new Date().toISOString().slice(0, 10)
   }]);
-
-  // Selling the last share is a close, not a partial - otherwise the trade
+  // Selling the last share is a close, not a partial - otherwise the swing
   // would sit open with nothing in it.
   if (openQty(t) <= 0) {
     t.status = 'closed';
@@ -1503,15 +1755,38 @@ function sellPart(id) {
     t.closed = new Date().toISOString().slice(0, 10);
   }
   setTrades(list);
+  PANEL = null;
   syncTradeAlerts();
   renderTrades();
   haptic(12);
+  toast(qty + ' מניות ' + t.s + ' נמכרו');
 }
 
+/* Selling part of a position: take something off at a target and let the rest
+   run, which is the whole reason a target and a trailing stop coexist. */
+
+var DEL_PENDING = null;
+var DEL_TIMER = 0;
 function deleteTrade(id) {
-  setTrades(trades().filter(function (t) { return t.id !== id; }));
-  syncTradeAlerts();
-  renderTrades();
+  if (DEL_PENDING === id) {
+    clearTimeout(DEL_TIMER);
+    DEL_PENDING = null;
+    setTrades(trades().filter(function (t) { return t.id !== id; }));
+    syncTradeAlerts();
+    renderTrades();
+    toast('הסווינג נמחק');
+    return;
+  }
+  clearTimeout(DEL_TIMER);
+  DEL_PENDING = id;
+  var btn = document.querySelector('[data-del="' + id + '"]');
+  if (btn) { btn.classList.add('confirm'); btn.textContent = 'מחק'; }
+  toast('לחץ שוב כדי למחוק');
+  DEL_TIMER = setTimeout(function () {
+    DEL_PENDING = null;
+    var b = document.querySelector('[data-del="' + id + '"]');
+    if (b) { b.classList.remove('confirm'); b.textContent = '×'; }
+  }, 3000);
 }
 
 /* ------------------------------------------------- stop management ----- */
@@ -1632,9 +1907,10 @@ function tradeResult(t) {
 }
 
 function tradeR(t, price) {
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   if (!risk || price == null) return null;
-  return (price - t.entry) / risk;
+  var dir = t.entry > t.stop ? 1 : -1;
+  return dir * (price - t.entry) / risk;
 }
 
 /* R for a finished trade, measured on the money actually made rather than on
@@ -1642,11 +1918,19 @@ function tradeR(t, price) {
    half at breakeven would be filed under whichever half happened to close it.
    Identical to (exit-entry)/risk when nothing was scaled out. */
 function closedR(t) {
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   var got = tradeResult(t);
   if (!risk || got == null) return null;
   return got / (risk * (t.qty || 1));
 }
+
+
+function holdDays(t) {
+  if (!t.opened || !t.closed) return null;
+  var a = new Date(t.opened), b = new Date(t.closed);
+  return Math.round((b - a) / 86400000);
+}
+
 
 function tradePrice(t) {
   var price = ALERT_PRICES[t.s];
@@ -1678,15 +1962,22 @@ function tradeMoney(t) {
   };
 }
 
-/* One card, rendered the same on the home screen and on the trades tab. */
-function tradeCardHtml(t) {
+/* One card, rendered on the home screen and on the swings tab.
+ *
+ * `live` is true only for the copy on the tab currently showing. Both copies
+ * exist in the DOM at once, so a card that renders a form - the edit fields,
+ * or the close/scale-out panel - would put its ids in the document twice,
+ * and querySelector would read the hidden copy. That was already true of the
+ * edit mode; the panel would have joined it. Only the visible copy renders a
+ * form, so every id in one is unique. */
+function tradeCardHtml(t, live) {
   var price = tradePrice(t);
-  var risk = t.entry - t.stop;
+  var risk = Math.abs(t.entry - t.stop);
   var m = tradeMoney(t);
   var pl = m.now;
 
   // Position on the stop..target rail, in physical left-to-right space.
-  var lo = t.stop, hi = t.target || (t.entry + risk * TRADE_RR);
+  var lo = Math.min(t.stop, t.entry), hi = t.target || (t.entry + risk * TRADE_RR);
   var pos = price == null ? null
     : Math.max(0, Math.min(100, ((price - lo) / (hi - lo)) * 100));
   var entryPos = Math.max(0, Math.min(100, ((t.entry - lo) / (hi - lo)) * 100));
@@ -1698,7 +1989,7 @@ function tradeCardHtml(t) {
   var bad = tradeGuard(t.s, t.entry, t.stop, t.target)
     .filter(function (x) { return x[0] === 'bad'; });
 
-  if (EDITING === t.id) return tradeEditHtml(t);
+  if (live && EDITING === t.id) return tradeEditHtml(t);
 
   // A minus sign rather than a hyphen, so a loss reads as a number and not as
   // a stray dash next to the currency symbol.
@@ -1763,12 +2054,16 @@ function tradeCardHtml(t) {
     (t.note ? '<div class="tr-note">' + esc(t.note) + '</div>' : '') +
     movesHtml +
     (bad.length ? guardHtml(bad) : '') +
-    '<div class="frow" style="margin-top:9px">' +
-      (t.qty ? '<button class="btn ghost" onclick="sellPart(' + t.id +
-        ')">מכור חלק</button>' : '') +
-      '<button class="btn ghost" onclick="closeTrade(' + t.id +
-        ')">סגור סוונג</button>' +
-    '</div>' +
+    (live && PANEL && PANEL.id === t.id
+      ? panelHtml(t)
+      : '<div class="frow" style="margin-top:9px">' +
+          (t.qty ? '<button class="btn ghost" onclick="' +
+            (live ? 'sellPart(' : 'sheetAct(\'sell\',') + t.id +
+            ')">מכור חלק</button>' : '') +
+          '<button class="btn ghost" onclick="' +
+            (live ? 'closeTrade(' : 'sheetAct(\'close\',') + t.id +
+            ')">סגור סווינג</button>' +
+        '</div>') +
     '</div>';
 }
 
@@ -1836,7 +2131,7 @@ function saveEdit(id) {
   var ceiling = price != null ? price : entry;
   if (stop >= ceiling) {
     err.textContent = price != null
-      ? 'הסטופ מעל המחיר הנוכחי — הסוונג ייסגר מיד'
+      ? 'הסטופ מעל המחיר הנוכחי — הסווינג ייסגר מיד'
       : 'הסטופ חייב להיות מתחת לכניסה';
     err.style.color = 'var(--alert)';
     return;
@@ -1865,7 +2160,12 @@ function saveEdit(id) {
 function paintTrades() {
   trackHighs();          // before rendering, so a new high can offer a trail
   var open = openTrades();
-  var cards = open.length ? open.map(tradeCardHtml).join('') : null;
+  var tab = currentTab();
+  var cards = function (live) {
+    return open.length
+      ? open.map(function (t) { return tradeCardHtml(t, live); }).join('')
+      : null;
+  };
   var risk = openRisk();
   var cfg = riskCfg();
   var riskHtml = '';
@@ -1887,11 +2187,11 @@ function paintTrades() {
 
   var hb = $('#homeTrades');
   if (hb) {
-    hb.innerHTML = cards
-      ? riskHtml + cards
-      : '<div class="msg">אין סוונגים פתוחים. ' +
+    hb.innerHTML = open.length
+      ? riskHtml + cards(tab === 'home')
+      : '<div class="msg">אין סווינגים פתוחים. ' +
         '<button class="chip" style="margin-top:8px" onclick="goTab(\'trades\')">' +
-        'פתח סוונג</button></div>';
+        'פתח סווינג</button></div>';
   }
   // The stamp matters here: a frozen price is invisible without it, and this
   // card is the one you would act on.
@@ -1905,9 +2205,9 @@ function paintTrades() {
 
   var tb = $('#tradesList');
   if (tb) {
-    tb.innerHTML = cards
-      ? riskHtml + cards
-      : '<div class="msg">אין סוונגים פתוחים. הזן סימבול ומחיר כניסה בטופס ' +
+    tb.innerHTML = open.length
+      ? riskHtml + cards(tab === 'trades')
+      : '<div class="msg">אין סווינגים פתוחים. הזן סימבול ומחיר כניסה בטופס ' +
         'למטה — הסטופ והיעד יוצעו לפי ATR.</div>';
   }
   var tc = $('#tradeCount');
@@ -1916,8 +2216,9 @@ function paintTrades() {
 
 /* The home screen: indices and the trades you are in, nothing else. */
 function renderHome() {
-  loadTickers();
   paintTrades();
+  paintMarketState();
+  loadTickerFile(false);
   if (openTrades().length) checkAlerts(false);
 }
 
@@ -1929,6 +2230,7 @@ function renderTrades() {
   if ($('#r-pct') && !$('#r-pct').value && c.pct != null) $('#r-pct').value = c.pct;
 
   paintTrades();
+  renderSetups();
   renderJournal();
   // Open trades need a live price even when the alerts card is not on screen.
   checkAlerts(false);
@@ -1939,294 +2241,70 @@ function renderJournal() {
   var box = $('#journalList');
   var stat = $('#journalStat');
   if (!done.length) {
-    box.innerHTML = '<div class="msg">סוונגים שתסגור יופיעו כאן, עם התוצאה ' +
-      'ב־R.</div>';
+    box.innerHTML = '<div class="msg">סווינגים שתסגור יופיעו כאן.<br>סגור סווינג פתוח כדי לראות אותו ביומן.</div>';
     if (stat) stat.textContent = '';
     return;
   }
-  var rs = done.map(function (t) { return closedR(t); })
-               .filter(function (v) { return v != null; });
-  var wins = rs.filter(function (v) { return v > 0; }).length;
-  var total = rs.reduce(function (a, v) { return a + v; }, 0);
-  if (stat) {
-    var netMoney = done.reduce(function (a, t) {
-      var v = tradeResult(t); return a + (v == null ? 0 : v);
-    }, 0);
-    stat.textContent = done.length + ' · ' +
-      Math.round((wins / rs.length) * 100) + '% מוצלחות · ' +
-      (netMoney > 0 ? '+' : netMoney < 0 ? '−' : '') + money(Math.abs(netMoney));
-  }
-  /* Per-setup expectancy. This is the number that says which setup is
-     actually paying, and it only exists because trades carry a tag. */
-  var byTag = {};
-  done.forEach(function (t) {
-    var r = closedR(t);
-    if (r == null || !t.tag) return;
-    (byTag[t.tag] = byTag[t.tag] || []).push(r);
-  });
-  var tags = Object.keys(byTag).sort(function (a, b) {
-    var av = byTag[a].reduce(function (x, y) { return x + y; }, 0) / byTag[a].length;
-    var bv = byTag[b].reduce(function (x, y) { return x + y; }, 0) / byTag[b].length;
-    return bv - av;
-  });
-  var moneyByTag = {};
-  done.forEach(function (t) {
-    if (!t.tag) return;
-    var v = tradeResult(t);
-    if (v == null) return;
-    moneyByTag[t.tag] = (moneyByTag[t.tag] || 0) + v;
-  });
-  // Ordered by money made, since that is the column being read.
-  tags.sort(function (a, b) {
-    return (moneyByTag[b] || 0) - (moneyByTag[a] || 0);
-  });
+  if (stat) stat.textContent = done.length + ' סווינגים';
 
-  var tagHtml = tags.length ? '<div class="tagstats">' + tags.map(function (k) {
-    var rs2 = byTag[k];
-    var w = rs2.filter(function (v) { return v > 0; }).length;
-    var sum = moneyByTag[k] || 0;
-    return '<div class="tstat">' +
-      '<span class="tk-name">' + esc(k) + '</span>' +
-      '<span class="tk-n">' + rs2.length + ' סוונגים · ' +
-        Math.round((w / rs2.length) * 100) + '% מוצלחות</span>' +
-      '<span class="tk-r ' + cls(sum) + '">' +
-        (sum > 0 ? '+' : sum < 0 ? '−' : '') + money(Math.abs(sum)) + '</span>' +
-      '</div>';
-  }).join('') + '<div class="score-note" style="margin-top:7px">סך הרווח או ' +
-    'ההפסד לפי סוג הסטאפ. אחרי כמה עשרות סוונגים זה מראה איזה סטאפ באמת ' +
-    'מרוויח לך כסף.</div></div>' : '';
-
-  box.innerHTML = tagHtml + done.slice(0, 30).map(function (t) {
-    var r = closedR(t);
+  box.innerHTML = done.slice(0, 50).map(function (t) {
     var got = tradeResult(t);
+    var dc = got == null ? 'n' : got > 0 ? 'w' : 'l';
     return '<div class="jrow">' +
+      '<i class="jdot ' + dc + '"></i>' +
       '<span class="sym">' + esc(t.s) + '</span>' +
       '<span class="dt">' + (t.tag ? esc(t.tag) + ' · ' : '') +
         esc(t.closed || t.opened) + '</span>' +
       '<span class="r ' + cls(got) + '">' +
-        (got == null ? '—'
-          : (got > 0 ? '+' : got < 0 ? '−' : '') + money(Math.abs(got))) +
-        '</span>' +
-      '<button class="tr-x" onclick="deleteTrade(' + t.id +
-        ')" aria-label="מחק">✕</button>' +
+        (got == null ? '—' : (got > 0 ? '+' : got < 0 ? '−' : '') +
+          money(Math.abs(got))) + '</span>' +
+      '<button class="jdel" data-del="' + t.id + '" onclick="deleteTrade(' + t.id + ')" ' +
+        'aria-label="מחק">×</button>' +
       '</div>';
   }).join('');
 }
 
-/* Where these numbers come from, after measuring rather than assuming:
-
-   - Yahoo sets no CORS headers, so the page can only reach it through public
-     CORS proxies. All three failed at once (two timed out, corsproxy.io now
-     wants a paid key) and they flap in and out hour to hour.
-   - Nasdaq answers a server perfectly but also sends no CORS header, so a
-     browser is never allowed to read its response. Reachable and readable are
-     different things; assuming otherwise is what made the tiles sit blank.
-
-   So the five tiles that have a liquid ETF tracking them are fetched on a
-   runner by scripts/build_tickers.py, committed as data/tickers.json, and
-   read from there - same origin, no CORS, the shape data/screener.json has
-   always used. They refresh with the alert check, every 15 minutes while the
-   market is open. The price shown is the fund's, not the index level, which
-   is why each label carries its ETF ticker.
-
-   VIX and USD/ILS have no such ETF and no server-side source that answers a
-   runner either, so they stay on the Yahoo path and show nothing whenever the
-   proxies are down - an honest "no source" rather than a wrong number.
-
-   Row shape: [symbol, label, decimals, source], source 'file' (data/tickers.json)
-   or 'yahoo' (through fetchRaw's proxy chain). */
-var TICKERS = [
-  ['SPY', 'S&P 500 (SPY)', 2, 'file'],
-  ['QQQ', 'נאסד״ק (QQQ)', 2, 'file'],
-  ['^VIX', 'VIX', 2, 'yahoo'],
-  ['IBIT', 'ביטקוין (IBIT)', 2, 'file']
-];
-var TICKERS_MINI = [
-  ['USDILS=X', 'דולר / שקל', 3, 'yahoo'],
-  ['GLD', 'זהב (GLD)', 2, 'file'],
-  ['USO', 'נפט (USO)', 2, 'file']
-];
-
-function tkId(sym) { return 'tk-' + sym.replace(/[^A-Za-z0-9]/g, ''); }
-
-/* The indices used to be fetched exactly once and latched behind
-   dataset.loaded, so an app left open across the opening bell showed
-   pre-market numbers for the rest of the day. The tiles are still built once;
-   the quotes behind them now refresh. */
-var TICKERS_TTL = 60000;
-var TICKERS_AT = 0;    // when the last round went out, for the TTL
-var TICKERS_OK = 0;    // when a quote last actually landed, for the stamp
-var MKT_STATE = '';
-/* Last quote seen for each symbol, kept past a reload. Yahoo is reached only
-   through public CORS proxies (codetabs, allorigins, corsproxy.io) that can
-   all be down at once - when that happens, a fresh page load should still
-   show the last real numbers instead of a blank skeleton. */
-var TK_CACHE = store.get(LS.tk, {});
-
-/* Yahoo reports state as an all-caps enum (REGULAR, PRE, POST, CLOSED, ...);
-   Nasdaq reports it as a capitalized phrase ("Open", "Closed", ...). Match
-   both by substring on the lowercased value instead of keeping two lookup
-   tables in sync with whichever source happens to answer this round. */
-function marketStateLabel(raw) {
-  var s = String(raw || '').toLowerCase();
-  if (!s) return '';
-  /* Checked before the plain pre/post match below: Yahoo's PREPRE and
-     POSTPOST mean the market is fully closed, outside even the extended
-     session - not "still in pre-market"/"still after hours". */
-  if (s === 'prepre' || s === 'postpost' || s.indexOf('closed') >= 0) {
-    return 'השוק סגור';
-  }
-  if (s.indexOf('pre') >= 0) return 'טרום מסחר';
-  if (s.indexOf('after') >= 0 || s.indexOf('post') >= 0) return 'אחרי הנעילה';
-  if (s.indexOf('open') >= 0 || s === 'regular') return 'השוק פתוח';
-  return '';
-}
-
-function buildTickers() {
-  var box = $('#tickers');
-  if (!box) return false;
-  if (box.dataset.built) return true;
-  var tile = function (t, cl) {
-    return '<div class="' + cl + '" id="' + tkId(t[0]) + '">' +
-      '<span class="nm">' + t[1] + '</span>' +
-      '<span class="skel"></span></div>';
-  };
-  box.innerHTML = TICKERS.map(function (t) { return tile(t, 'tk'); }).join('');
-  $('#tickersMini').innerHTML =
-    TICKERS_MINI.map(function (t) { return tile(t, 'tk tk-mini'); }).join('');
-  box.dataset.built = '1';
-
-  /* Paint whatever was cached before the network round even starts. A page
-     opened while every proxy happens to be down should show the last real
-     numbers, not a bare skeleton - loadTickers corrects them moments later
-     if the network is fine. */
-  var newest = 0;
-  TICKERS.concat(TICKERS_MINI).forEach(function (t) {
-    var c = TK_CACHE[t[0]];
-    if (!c) return;
-    paintTicker(t, { price: c.p, chgPct: c.c });
-    if (c.t > newest) newest = c.t;
-  });
-  if (newest) markFresh(newest);
-  return true;
-}
 
 /* Replaces the tile outright. The old code appended to innerHTML, which was
    only safe because it ran once - on a refresh it would have stacked a second
-   price alongside the first. */
-function paintTicker(t, q) {
-  var el = $('#' + tkId(t[0]));
-  if (!el) return;
-  var had = el.querySelector('.val');
-  var name = '<span class="nm">' + t[1] + '</span>';
 
-  if (!q || q.price == null) {
-    /* Keep the last good number rather than blanking a tile that was working:
-       a failed refresh is not the same as no data, and the stamp above the
-       grid is what tells the user the numbers have stopped moving. */
-    if (!had) el.innerHTML = name + '<span class="val">—</span>';
-    return;
-  }
 
-  var was = had ? parseFloat(had.textContent.replace(/[^\d.-]/g, '')) : NaN;
-  el.innerHTML = name +
-    '<span class="val">' + num(q.price, t[2]) + '</span>' +
-    '<span class="ch ' + cls(q.chgPct) + '">' + pct(q.chgPct, 1) + '</span>';
-  if (!isNaN(was) && Math.abs(was - q.price) > 1e-9) tickFlash(el, q.price > was);
-}
-
-/* A tick you can see. Without it there is no way to tell a live number that
-   happened to land on the same digits from a frozen one. */
-function tickFlash(el, up) {
-  el.classList.remove('tick-up', 'tick-dn');
-  void el.offsetWidth;                       // restart the animation
-  el.classList.add(up ? 'tick-up' : 'tick-dn');
-}
-
-function loadTickers(force) {
-  if (!buildTickers()) return;
-  var now = Date.now();
-  if (!force && TICKERS_AT && now - TICKERS_AT < TICKERS_TTL) return;
-  TICKERS_AT = now;                          // claim the slot before awaiting
-
-  /* The repo file first: one same-origin GET that nothing can block, so the
-     row has real numbers on it before any live request is even sent. */
-  /* Not forced: loadTickers is already behind its own 60s TTL, and checkAlerts
-     often fetched this same file moments ago. Forcing here downloaded it
-     twice on most tab changes. */
-  loadTickerFile(false);
-
-  var all = TICKERS.concat(TICKERS_MINI);
-
-  /* Live quotes for the whole row in one go. This runs even with nothing
-     configured, because USD/ILS has a keyless source of its own - so the
-     shekel tile works on a fresh install, before any setup at all. */
-  quoteMany(all.map(function (t) { return t[0]; })).then(function (got) {
-    var landed = 0;
-    all.forEach(function (t) {
-      var q = toQuote(got[t[0]]);
-      if (!q) {
-        /* Nothing came back for this one. paintTicker keeps whatever number
-           is already on the tile, so this only ever writes the dash - onto a
-           tile that has never had a number at all, which would otherwise sit
-           on its loading skeleton forever. */
-        paintTicker(t, null);
-        return;
-      }
-      landed++;
-      paintTicker(t, q);
-      TK_CACHE[t[0]] = { p: q.price, c: q.chgPct, t: Date.now() };
-      if (t === all[0] && q.state) MKT_STATE = q.state;
-    });
-    if (landed) {
-      try { store.set(LS.tk, TK_CACHE); } catch (e) {}
-      markFresh();
-    } else if (hasQuoteSource()) {
-      // Configured and yet nothing came back: try again shortly rather than
-      // leaving the file's older numbers up for the full minute.
-      TICKERS_AT = 0;
-      setTimeout(function () { loadTickers(false); }, 15000);
-    }
-  });
-
-  if (hasQuoteSource()) { paintMktState(); return; }
-
-  /* Nothing configured. The tiles with no server-side source go out through
-     the proxy chain as a last resort, spread apart so a proxy that does
-     answer is not rate-limited by our own burst. USD/ILS is skipped: it was
-     already handled above, without a proxy and without a key. */
-  var live = all.filter(function (t) { return t[3] === 'yahoo' && !FOREX_SYMS[t[0]]; });
-  var ok = 0, done = 0;
-  live.forEach(function (t, i) {
-    setTimeout(function () {
-      yahooQuote(t[0]).then(function (q) {
-        paintTicker(t, q);
-        if (q && q.price != null) {
-          ok++;
-          TK_CACHE[t[0]] = { p: q.price, c: q.chgPct, t: Date.now() };
-          try { store.set(LS.tk, TK_CACHE); } catch (e) {}
-          markFresh();
-        }
-      }).catch(function () { paintTicker(t, null); }).then(function () {
-        done++;
-        if (done < live.length) return;
-        /* Every proxy failed for every symbol - in practice a passing hiccup
-           rather than a lasting outage. Retry well before the normal 60s TTL
-           rather than leaving stale numbers up for the rest of the minute. */
-        if (!ok) { TICKERS_AT = 0; setTimeout(function () { loadTickers(false); }, 15000); }
-      });
-    }, i * 220);
-  });
-  paintMktState();
-}
 
 /* Records that a quote landed, without ever moving the stamp backwards: the
    file's own timestamp and a live proxy quote can arrive in either order, and
-   the stamp should always report the freshest thing on screen. */
-function markFresh(at) {
-  var t = at || Date.now();
-  if (t > TICKERS_OK) TICKERS_OK = t;
-  paintMktState();
+
+/* Whether the market is open, and when prices last landed.
+ *
+ * All that is left of the index tiles. It is not a quote - no symbol, no
+ * price - but it is the context that says whether a number on screen is
+ * moving or frozen, which matters most on the one card you would act on. */
+var MKT_STATE = '';
+var PRICES_AT = 0;
+
+function marketStateLabel(raw) {
+  var v = String(raw || '').toLowerCase();
+  if (!v) return '';
+  if (v === 'prepre' || v === 'postpost' || v.indexOf('closed') >= 0) {
+    return 'השוק סגור';
+  }
+  if (v.indexOf('pre') >= 0) return 'טרום מסחר';
+  if (v.indexOf('after') >= 0 || v.indexOf('post') >= 0) return 'אחרי הנעילה';
+  if (v.indexOf('open') >= 0 || v === 'regular') return 'השוק פתוח';
+  return '';
+}
+
+function paintMarketState() {
+  var el = $('#mktState');
+  if (!el) return;
+  if (!PRICES_AT) { el.textContent = 'טוען…'; return; }
+  var txt = marketStateLabel(MKT_STATE);
+  txt += (txt ? ' · ' : '') + 'עודכן ' +
+    new Date(PRICES_AT).toLocaleTimeString('he-IL',
+      { hour: '2-digit', minute: '2-digit' });
+  /* Said plainly rather than left to be noticed: a frozen price looks exactly
+     like a live one that has not moved. */
+  if (Date.now() - PRICES_AT > 45 * 60 * 1000) txt += ' · לא מתעדכן';
+  el.textContent = txt;
 }
 
 /* Every symbol a runner prices for us. Same origin, so this is the one
@@ -2270,26 +2348,10 @@ function loadTickerFileNow() {
       var at = d && d.generated ? Date.parse(d.generated) : NaN;
       if (isNaN(at)) at = Date.now();
 
-      TICKERS.concat(TICKERS_MINI).forEach(function (t) {
-        if (t[3] !== 'file') return;
-        var q = quotes[t[0]];
-        if (!q || q.p == null) { paintTicker(t, null); return; }
-        /* Never paint over something newer. The file is rebuilt every
-           fifteen minutes at best and the two requests race, so without this
-           a live quote from a second ago gets replaced by a file quote from
-           forty minutes ago purely because it finished second. */
-        var have = TK_CACHE[t[0]];
-        if (have && have.t > at) return;
-        paintTicker(t, { price: q.p, chgPct: q.c });
-        TK_CACHE[t[0]] = { p: q.p, c: q.c, t: at };
-      });
-      try { store.set(LS.tk, TK_CACHE); } catch (e) {}
-
-      /* The file carries the watchlist and open trades as well, so the same
-         download that paints the tiles also prices everything else on screen.
-         Only filled in where a live quote has not already beaten it, since a
-         proxy that happens to be working is fresher than a file rebuilt every
-         fifteen minutes. */
+      /* The watchlist, the alerted symbols and the open swings - nothing
+         else. The runner prices exactly those, and a live quote already in
+         hand is fresher than a file rebuilt every fifteen minutes, so it is
+         never painted over. */
       var painted = false;
       watchedSymbols().forEach(function (sym) {
         var q = quotes[sym];
@@ -2302,7 +2364,8 @@ function loadTickerFileNow() {
       if (painted) { renderAlerts(); paintTrades(); renderWatchlist(); }
 
       if (d && d.marketStatus) MKT_STATE = d.marketStatus;
-      markFresh(at);
+      if (at > PRICES_AT) PRICES_AT = at;
+      paintMarketState();
       return d;
     })
     .catch(function () {
@@ -2315,18 +2378,6 @@ function loadTickerFileNow() {
 /* The old stamp was written the moment the requests went out, so it read
    "updated 16:31" beside numbers that had never arrived - a fresh-looking
    time next to stale prices. It now reports when a quote last landed, and
-   says plainly when that has stopped happening. */
-function paintMktState() {
-  var el = $('#mktState');
-  if (!el) return;
-  if (!TICKERS_OK) { el.textContent = 'טוען…'; return; }
-  var txt = marketStateLabel(MKT_STATE);
-  txt += (txt ? ' · ' : '') + 'עודכן ' +
-    new Date(TICKERS_OK).toLocaleTimeString('he-IL',
-      { hour: '2-digit', minute: '2-digit' });
-  if (Date.now() - TICKERS_OK > 4 * TICKERS_TTL) txt += ' · לא מתעדכן';
-  el.textContent = txt;
-}
 
 /* Market breadth, derived from the nightly snapshot.
    How many of the ~500 companies are above their own moving averages says more
@@ -2399,7 +2450,7 @@ function renderEarningsSoon(days) {
 
   if (!list.length) {
     el.innerHTML = '<div class="msg">אין דוחות מתוכננים בשבוע הקרוב ' +
-      'לסימבולים שבמעקב, בהתראות או בסוונגים הפתוחים.</div>';
+      'לסימבולים שבמעקב, בהתראות או בסווינגים הפתוחים.</div>';
     return;
   }
   list.sort(function (a, b) {
@@ -2514,24 +2565,14 @@ function openSettings() {
       (SNAP_ERR
         ? '<div class="msg err" style="margin-top:10px">לא הצלחנו לטעון את ' +
           'הרמות: ' + esc(SNAP_ERR) + '</div>'
-        : '<div class="score-note" style="margin-top:10px">הרמות (ממוצעים ' +
-          'נעים, שיא ושפל 52 שבועות, ATR ותאריכי דוחות) נבנות כל לילה ' +
-          'בשרת. המחירים החיים נמשכים מהמכשיר.' +
-          (SNAP_CACHED ? ' מוצג מהמטמון המקומי.' : '') + '</div>') +
+        : (SNAP_CACHED ? '<div class="msg" style="margin-top:8px">מוצג מהמטמון המקומי.</div>' : '')) +
     '</div>' +
     renderQuoteApi() +
     renderAlertsSync() +
     '<div class="card">' +
       '<div class="card-h"><span>פעולות</span></div>' +
-      '<button class="btn" onclick="openGuide(0)">מדריך</button>' +
-      '<div class="score-note" style="margin:8px 0 14px">איך מחברים מחירים ' +
-        'חיים והתראות, ומה יש בכל לשונית.</div>' +
       '<button class="btn ghost" onclick="refreshSnapshot()">רענן את הרמות</button>' +
-      '<div class="score-note" style="margin:8px 0 14px">מוריד מחדש את ' +
-        'הרמות העדכניות מהשרת.</div>' +
-      '<button class="btn ghost" onclick="clearCache()">נקה מטמון וטען מחדש</button>' +
-      '<div class="score-note" style="margin-top:8px">אם האפליקציה נראית ' +
-        'ישנה אחרי עדכון — זה מה שפותר.</div>' +
+      '<button class="btn ghost" style="margin-top:8px" onclick="clearCache()">נקה מטמון וטען מחדש</button>' +
     '</div>';
   openSheet();
   $('.modal-sheet').scrollTop = 0;
@@ -2559,6 +2600,7 @@ function alertsSyncJson() {
     // Carried through so the trade an alert belongs to survives a round trip
     // to GitHub and back. The checker reads only s, d and p and ignores these.
     if (a.tid) { o.tid = a.tid; o.kind = a.kind; }
+    if (a.sid) { o.sid = a.sid; o.kind = a.kind; }
     return o;
   });
 
@@ -2813,6 +2855,7 @@ function restoreAlerts() {
       var row = { s: String(a.s).toUpperCase(), d: a.d, p: p, t: Date.now() };
       if (ALERT_LEVELS[a.lvl]) row.lvl = a.lvl;
       if (a.tid) { row.tid = a.tid; row.kind = a.kind; }
+      if (a.sid) { row.sid = a.sid; row.kind = a.kind; }
       clean.push(row);
     }
 
@@ -2862,7 +2905,7 @@ function guideStep(n) {
       badge: '',
       body:
         '<div class="score-note">האפליקציה עושה שני דברים: מודיעה לך ' +
-          'כשמניה מגיעה למחיר שקבעת, ועוקבת אחרי הסוונגים הפתוחים שלך — ' +
+          'כשמניה מגיעה למחיר שקבעת, ועוקבת אחרי הסווינגים הפתוחים שלך — ' +
           'כניסה, סטופ, יעד והתוצאה ב־R.</div>' +
         '<div class="score-note" style="margin-top:10px">הכל נשמר ' +
           '<b>במכשיר שלך בלבד</b>. אף אחד אחר לא רואה את הרשימות שלך, וגם ' +
@@ -2935,11 +2978,11 @@ function guideStep(n) {
     title: 'זהו, אפשר להתחיל',
     badge: '',
     body:
-      '<div class="score-note"><b>בית</b> — המדדים והסוונגים הפתוחים.</div>' +
+      '<div class="score-note"><b>בית</b> — המדדים והסווינגים הפתוחים.</div>' +
       '<div class="score-note" style="margin-top:8px"><b>מעקב</b> — רשימת ' +
         'המעקב, התראות המחיר, ודוחות קרובים לסימבולים שלך.</div>' +
-      '<div class="score-note" style="margin-top:8px"><b>סוונגים</b> — ' +
-        'פתיחת סוונג, חישוב כמות לפי סיכון, ויומן.</div>' +
+      '<div class="score-note" style="margin-top:8px"><b>סווינגים</b> — ' +
+        'פתיחת סווינג, חישוב כמות לפי סיכון, ויומן.</div>' +
       '<div class="score-note" style="margin-top:8px">לחיצה על סימבול בכל ' +
         'מקום פותחת את כרטיס המניה: מחיר חי, הרמות (ממוצעים נעים, שיא ושפל ' +
         '52 שבועות), ATR, RSI ותאריך הדוח הבא.</div>' +
@@ -2991,12 +3034,7 @@ function openGuide(n) {
    Anything stored at all - a watchlist, a token, a key - means the app has
    been used here before, and it stays out of the way. */
 function maybeFirstRun() {
-  if (store.get(LS.guide, false)) return;
-  var used = store.get(LS.alerts, []).length || watchlist().length ||
-             store.get(LS.trades, []).length || (store.get(LS.api, '') || '') ||
-             ghToken();
-  if (used) { store.set(LS.guide, true); return; }
-  setTimeout(function () { openGuide(0); }, 700);
+  store.set(LS.guide, true);
 }
 
 /* Adding three alerts in a row should be one commit, not three. */
@@ -3010,7 +3048,8 @@ function queueSync() {
   syncTimer = setTimeout(function () { syncAlerts(); }, 1200);
 }
 
-function saveGhToken() {
+function saveGhToken(btn) {
+  if (busy(btn, 2500)) return;
   var el = $('#ghTok');
   var note = $('#ghNote');
   var v = (el && el.value || '').trim();
@@ -3065,12 +3104,7 @@ function renderQuoteApi() {
       (cur ? '<button class="btn ghost" style="max-width:96px" ' +
         'onclick="clearQuoteApi()">נתק</button>' : '') +
     '</div>' +
-    '<div class="score-note" id="apiNote" style="margin-top:9px">' +
-      (cur ? 'המחירים נמשכים חיים דרך המקור הזה.'
-           : 'הדרך הקצרה: הרשמה ב־finnhub.io, להעתיק את המפתח ולהדביק כאן. ' +
-             'בלי זה המחירים מגיעים מהסריקה בשרת, שמתעדכנת רק כשהתזמון של ' +
-             'GitHub רץ.') +
-    '</div>' +
+    '<div class="msg" id="apiNote" style="margin-top:9px"></div>' +
     '</div>';
 }
 
@@ -3119,8 +3153,8 @@ function saveQuoteApi() {
     say('עובד — SPY ' + money(price) + '. המחירים חיים מעכשיו.', true);
     var st = $('#apiState');
     if (st) st.textContent = worker ? 'Worker' : 'מפתח Finnhub';
-    TICKERS_AT = 0; FILE_AT = 0;
-    loadTickers(true);
+    FILE_AT = 0;
+    loadTickerFile(true);
     checkAlerts(true);
     haptic(12);
   }).catch(function (e) {
@@ -3143,48 +3177,26 @@ function renderAlertsSync() {
 
   if (connected) {
     return '<div class="card">' + head +
-      '<div class="score-note" style="margin-bottom:11px">מחובר ל־GitHub. ' +
-        n + ' התראות נכתבות אוטומטית ל־<b>data/alerts.json</b> בכל שינוי, ' +
-        'ונבדקות כל 15 דקות בשעות המסחר — גם כשהאפליקציה סגורה.</div>' +
       '<div class="frow">' +
-        '<button class="btn" onclick="syncAlerts()">סנכרן עכשיו</button>' +
+        '<button class="btn" onclick="busy(this,2500)||syncAlerts()">סנכרן עכשיו</button>' +
         '<button class="btn ghost" style="max-width:110px" ' +
           'onclick="clearGhToken()">נתק</button>' +
       '</div>' +
-      '<div class="score-note" style="margin-top:9px">הטוקן שמור במכשיר הזה ' +
-        'בלבד. ניתוק מוחק אותו מכאן — לביטול מלא בטל אותו גם ב־GitHub.</div>' +
       '</div>';
   }
 
   return '<div class="card">' + head +
-    '<div class="score-note" style="margin-bottom:10px">כרגע ההתראות נשמרות ' +
-      'במכשיר בלבד, ולכן נבדקות רק כשהאפליקציה פתוחה. חבר טוקן פעם אחת ' +
-      'והרשימה תיכתב ל־GitHub לבד בכל שינוי.</div>' +
     '<div class="frow" style="margin-bottom:4px">' +
       '<input id="ghTok" type="password" autocomplete="off" ' +
         'autocapitalize="off" autocorrect="off" spellcheck="false" ' +
         'placeholder="github_pat_…">' +
     '</div>' +
     '<div class="frow">' +
-      '<button class="btn" onclick="saveGhToken()">חבר</button>' +
+      '<button class="btn" onclick="saveGhToken(this)">חבר</button>' +
       '<a class="btn ghost" href="' + GH_TOKEN_URL + '" target="_blank" ' +
         'rel="noopener" style="text-align:center">צור טוקן</a>' +
     '</div>' +
-    '<div class="score-note" id="ghNote" style="margin-top:8px"></div>' +
-    '<div class="fhelp open" style="margin-top:11px">' +
-      '<b class="rng">איך מייצרים</b>' +
-      'ב־GitHub: Fine-grained token ← Repository access ← <b>Only select ' +
-      'repositories</b> ← Stocksapp ← Permissions ← Repository permissions ← ' +
-      '<b>Contents: Read and write</b>. הטוקן נשמר במכשיר הזה בלבד ואפשר ' +
-      'לבטל אותו ב־GitHub בכל רגע.</div>' +
-    '<div class="score-note" style="margin:13px 0 8px">או ידנית, בלי טוקן:</div>' +
-    '<pre class="sync-box" id="syncBox">' + esc(alertsSyncJson()) + '</pre>' +
-    '<div class="frow" style="margin-top:11px">' +
-      '<button class="btn ghost" onclick="copyAlertsJson()">העתק</button>' +
-      '<a class="btn ghost" href="' + REPO_EDIT_URL + '" target="_blank" ' +
-        'rel="noopener" style="text-align:center">פתח ב־GitHub</a>' +
-    '</div>' +
-    '<div class="score-note" id="syncNote" style="margin-top:8px"></div>' +
+    '<div class="msg" id="ghNote" style="margin-top:8px"></div>' +
     '</div>';
 }
 
@@ -3200,7 +3212,6 @@ function refreshSnapshot() {
 function clearCache() {
   try {
     localStorage.removeItem(LS.snap);
-    localStorage.removeItem(LS.proxy);
   } catch (e) {}
   if (window.caches && caches.keys) {
     caches.keys().then(function (keys) {

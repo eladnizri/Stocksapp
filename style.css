@@ -9,19 +9,19 @@
   --line: rgba(52, 92, 72, .08);
   --border: rgba(52, 92, 72, .10);
 
-  --primary: #3f9e73;
-  --primary-500: #2f8a62;
+  --primary: #2a7d57;
+  --primary-500: #1f7a54;
   --primary-soft: rgba(63, 158, 115, .11);
 
   --ink: #2b3a33;
-  --ink-2: #6f7d75;
-  --muted: #9aa79f;
+  --ink-2: #5f6f68;
+  --muted: #667872;
 
-  --ok: #2f9e6a;
-  --watch: #cf8a1f;
-  --alert: #e0634e;
-  --gain: #2f9e6a;
-  --loss: #e0634e;
+  --ok: #1f7a54;
+  --watch: #8a6410;
+  --alert: #c0472f;
+  --gain: #1f7a54;
+  --loss: #c0472f;
 
   --r-lg: 24px;
   --r-md: 16px;
@@ -77,7 +77,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* ------------------------------------------------------------------ shell */
 .app {
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: 1fr;
   height: 100vh; height: 100dvh;
   max-width: 620px; margin: 0 auto;
   position: relative;
@@ -99,7 +99,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .page {
   flex: 0 0 100%; min-width: 0;
   height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  padding: 0 16px 28px;
+  padding: 0 16px calc(72px + env(safe-area-inset-bottom));
   /* Keeps a horizontal drag from also scrolling the page under it. */
   overscroll-behavior-y: contain;
 }
@@ -124,14 +124,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .head h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; }
 .head .kicker {
-  font-size: .72rem; font-weight: 600; letter-spacing: .05em;
+  font-size: 0.8125rem; font-weight: 600; letter-spacing: .05em;
   color: var(--muted); margin-bottom: 3px;
 }
 /* The header's buttons sit as one group at the end of the row, so adding a
    second one does not push the title around. */
 .head-btns { display: flex; align-items: center; gap: 8px; flex: none; }
 .icon-btn {
-  width: 38px; height: 38px; border-radius: 12px; flex: none;
+  width: 44px; height: 44px; border-radius: 13px; flex: none;
   display: grid; place-items: center;
   background: var(--surface); box-shadow: var(--shadow-sm); color: var(--ink-2);
 }
@@ -159,90 +159,21 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   gap: 10px; margin-bottom: 14px;
   font-size: 1.02rem; font-weight: 800;
 }
-.card-h .sub { font-size: .72rem; font-weight: 600; color: var(--muted); }
-
-/* --------------------------------------------------------------- tickers */
-.tk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tk {
-  background: var(--surface-2); border-radius: var(--r-md);
-  padding: 13px 14px; min-height: 76px;
-}
-.tk .nm { font-size: .76rem; font-weight: 600; color: var(--ink-2); }
-.tk .val {
-  display: block; margin-top: 5px;
-  font-size: 1.32rem; font-weight: 800; line-height: 1.1;
-  font-variant-numeric: tabular-nums; letter-spacing: -.03em;
-  direction: ltr; unicode-bidi: isolate;
-}
-.tk .ch {
-  display: inline-block; margin-top: 3px;
-  font-size: .78rem; font-weight: 700;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
-.tk .ch.up { color: var(--gain); }
-.tk .ch.down { color: var(--loss); }
-.tk .skel {
-  display: block; height: 20px; margin-top: 6px; border-radius: 7px;
-  background: linear-gradient(90deg, #e8efe9 25%, #f3f8f4 50%, #e8efe9 75%);
-  background-size: 200% 100%; animation: sh 1.3s linear infinite;
-}
-@keyframes sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-
-/* A refreshed tile flashes in the direction it moved, so a live number is
-   distinguishable from a stuck one at a glance. */
-.tk.tick-up { animation: tickUp .7s ease-out; }
-.tk.tick-dn { animation: tickDn .7s ease-out; }
-@keyframes tickUp {
-  0%   { background: color-mix(in srgb, var(--gain) 22%, var(--surface-2)); }
-  100% { background: var(--surface-2); }
-}
-@keyframes tickDn {
-  0%   { background: color-mix(in srgb, var(--loss) 22%, var(--surface-2)); }
-  100% { background: var(--surface-2); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tk.tick-up, .tk.tick-dn { animation: none; }
-}
-
-/* A compact strip for the secondary quotes - currency, gold, oil. */
-.tk-strip {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
-  gap: 8px; margin-top: 10px;
-}
-.tk-mini {
-  border-radius: var(--r-sm);
-  padding: 9px 10px; text-align: center;
-  min-height: 0;
-}
-.tk-mini .nm {
-  font-size: .68rem;
-  display: block; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis;
-}
-.tk-mini .val { font-size: .95rem; margin-top: 2px; }
-.tk-mini .ch { display: block; font-size: .68rem; margin-top: 1px; }
-.tk-mini .skel { height: 15px; margin-top: 4px; }
+.card-h .sub { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 
 /* ------------------------------------------------------------------ chips */
-/* A chip is still the quick-alert button on the symbol card, the "open a
-   swing" prompt on an empty home screen, and the stop-move suggestions on a
-   trade - it outlived the screener it was built for. */
+/* A chip is a real action here - a quick alert level, a stop move, "open a
+   swing" on an empty home screen - so it carries a full 44px target even
+   though the pill drawn around the label is smaller. */
 .chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .chip {
-  padding: 7px 13px; border-radius: 999px;
+  min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 7px 15px; border-radius: 999px;
   background: var(--surface-2); color: var(--ink-2);
-  font-size: .8rem; font-weight: 700;
+  font-size: .8125rem; font-weight: 700;
 }
 .chip.on { background: var(--primary); color: #fff; }
-/* A saved screen is one chip carrying two targets: load, and delete. */
-.chip.saved { display: inline-flex; align-items: center; gap: 0; padding: 0; }
-.chip.saved > button {
-  padding: 7px 6px 7px 13px; font: inherit; font-weight: 700; color: inherit;
-}
-.chip.saved > button.del {
-  padding: 7px 11px 7px 6px; color: var(--muted); font-size: .78rem;
-}
-.chip.saved > button.del:active { color: var(--alert); }
 .chip:active { transform: scale(.95); }
 
 /* ----------------------------------------------------------------- modal */
@@ -305,25 +236,15 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* ------------------------------------------------------------ quote head */
 .q-head { margin-bottom: 14px; }
 .q-name { font-size: 1.15rem; font-weight: 800; letter-spacing: -.02em; }
-.q-sub { font-size: .74rem; color: var(--muted); margin-top: 3px; }
+.q-sub { font-size: 0.8125rem; color: var(--muted); margin-top: 3px; }
 .q-price {
   font-size: 2.1rem; font-weight: 800; line-height: 1.05; margin-top: 9px;
   font-variant-numeric: tabular-nums; letter-spacing: -.035em;
   direction: ltr; unicode-bidi: isolate;
 }
-.q-chg { font-size: .95rem; font-weight: 700; direction: ltr; unicode-bidi: isolate; }
+.q-chg { font-size: 0.95rem; font-weight: 700; direction: ltr; unicode-bidi: isolate; }
 .q-chg.up { color: var(--gain); }
 .q-chg.down { color: var(--loss); }
-.q-meta {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-  margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line);
-}
-.q-meta .d { text-align: center; }
-.q-meta .lb { font-size: .68rem; color: var(--muted); }
-.q-meta .vl {
-  display: block; margin-top: 3px; font-size: .92rem; font-weight: 800;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
 
 /* The next report date, in the quote header. */
 .earn {
@@ -333,19 +254,19 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   align-items: baseline;
 }
 .earn.soon { background: rgba(207, 138, 31, .12); }
-.earn-k { font-size: .74rem; font-weight: 600; color: var(--ink-2); }
-.earn-v { font-size: .84rem; font-weight: 800; }
+.earn-k { font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); }
+.earn-v { font-size: 0.84rem; font-weight: 800; }
 .earn.soon .earn-v { color: #a06a12; }
 .earn-m {
-  grid-column: 1 / -1; font-size: .72rem; color: var(--muted);
+  grid-column: 1 / -1; font-size: 0.8125rem; color: var(--muted);
 }
 
 /* --------------------------------------------- notes and guide steps --- */
-.score-note { font-size: .76rem; color: var(--ink-2); line-height: 1.55; margin-top: 4px; }
+.score-note { font-size: 1rem; color: var(--ink-2); line-height: 1.55; margin-top: 4px; }
 /* One numbered instruction in a walkthrough - visually lighter than a full
    card so a run of four or five does not read as a wall of text. */
 .gstep {
-  font-size: .8rem; color: var(--ink); line-height: 1.55;
+  font-size: 1rem; color: var(--ink); line-height: 1.55;
   margin-bottom: 9px;
 }
 .gstep b:first-child { color: var(--primary-500); margin-inline-end: 2px; }
@@ -355,7 +276,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .lvl {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2);
-  font-size: .84rem;
+  font-size: 0.84rem;
 }
 .lvl { transition: background .16s, transform .12s; }
 .lvl.cur { background: var(--primary-soft); font-weight: 800; }
@@ -370,7 +291,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   direction: ltr; unicode-bidi: isolate;
 }
 .lvl .dt, .lvl .d {
-  font-size: .74rem; font-weight: 700; color: var(--muted);
+  font-size: 0.8125rem; font-weight: 700; color: var(--muted);
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
   margin-inline-start: 6px;
 }
@@ -383,9 +304,9 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* -------------------------------------------------------- metric tables */
 .mtable { display: flex; flex-direction: column; gap: 8px; }
 .mrow { display: grid; grid-template-columns: 1fr 54px 62px; align-items: center; gap: 9px; }
-.mrow .lb { font-size: .81rem; color: var(--ink-2); font-weight: 600; }
+.mrow .lb { font-size: 0.8125rem; color: var(--ink-2); font-weight: 600; }
 .mrow .vl {
-  font-size: .86rem; font-weight: 800; text-align: end;
+  font-size: 0.86rem; font-weight: 800; text-align: end;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .mrow .bar { height: 6px; border-radius: 999px; background: #e8efe9; overflow: hidden; direction: ltr; }
@@ -420,39 +341,40 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* Named 'on' rather than 'hit', from back when .hit was the screener result
    row and its grid would have overridden this one. */
 .alert.on { background: rgba(47, 158, 106, .12); }
-.alert .sym { font-weight: 800; font-size: .95rem; }
-.alert .cond { font-size: .78rem; color: var(--ink-2); margin-top: 3px; }
+.alert .sym { font-weight: 800; font-size: 0.95rem; }
+.alert .cond { font-size: 0.8125rem; color: var(--ink-2); margin-top: 3px; }
 .alert .pr {
   font-weight: 800; font-variant-numeric: tabular-nums;
-  direction: ltr; unicode-bidi: isolate; font-size: .95rem;
+  direction: ltr; unicode-bidi: isolate; font-size: 0.95rem;
   white-space: nowrap;
 }
 .alert .badge {
-  font-size: .66rem; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  font-size: 0.8125rem; font-weight: 800; padding: 3px 8px; border-radius: 999px;
   background: var(--ok); color: #fff; flex: none;
 }
 .alert .x {
-  width: 28px; height: 28px; border-radius: 9px; flex: none;
+  width: 44px; height: 44px; border-radius: 10px; flex: none;
   display: grid; place-items: center; color: var(--muted);
-  background: var(--surface); font-size: 1rem; font-weight: 700;
+  background: transparent; font-size: 1rem; font-weight: 700;
 }
 
-.frow { display: flex; gap: 9px; margin-bottom: 10px; align-items: center; }
+/* Bottom-aligned: a field that carries a label above it is taller than a
+   bare button beside it, and centring left the button floating. */
+.frow { display: flex; gap: 9px; margin-bottom: 10px; align-items: flex-end; }
 /* A flex row keeps the info button beside the label instead of letting it
    wrap onto a line of its own when the label takes two lines. */
 .frow .lb {
   display: flex; align-items: center; gap: 5px;
-  font-size: .82rem; font-weight: 600; color: var(--ink-2);
+  font-size: 0.82rem; font-weight: 600; color: var(--ink-2);
 }
-.frow .lb-t { min-width: 0; }
 .fhelp .rng {
   display: block; margin-bottom: 5px;
-  font-size: .72rem; font-weight: 700; color: var(--primary-500);
+  font-size: 0.8125rem; font-weight: 700; color: var(--primary-500);
 }
 /* Expands instead of appearing: the panel used to be toggled with the hidden
    attribute, so the row below it jumped by its full height in one frame. */
 .fhelp {
-  font-size: .76rem; line-height: 1.6; color: var(--ink-2);
+  font-size: 0.8125rem; line-height: 1.6; color: var(--ink-2);
   background: var(--surface-2); border-inline-start: 3px solid var(--primary);
   border-radius: 10px; overflow: hidden;
   max-height: 0; opacity: 0; padding: 0 12px; margin: -3px 0 0;
@@ -466,17 +388,19 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* A filter label competes with two number inputs that need far less room -
    at an equal third, "שווי שוק (מיליארד $)" broke over three lines. */
 .frow .lb { flex: 1.45; }
+.frow > .fld > input, .frow > .fld > select { flex: none; }
 .frow input[inputmode="decimal"] { flex: .85; }
 .frow input, .frow select {
-  width: 100%; font: inherit; font-size: .92rem; font-weight: 500; color: var(--ink);
-  padding: 11px 12px; border-radius: 11px;
+  width: 100%; font: inherit; font-size: 0.92rem; font-weight: 500; color: var(--ink);
+  padding: 11px 12px; border-radius: 11px; min-height: 44px;
   border: 1px solid var(--border); background: var(--surface-2);
   -webkit-appearance: none; appearance: none;
 }
 .frow input:focus, .frow select:focus { outline: none; border-color: var(--primary); background: var(--surface); }
 .btn {
   background: var(--primary); color: #fff; font-weight: 700;
-  padding: 12px 18px; border-radius: 12px; font-size: .92rem; width: 100%;
+  padding: 12px 18px; border-radius: 12px; font-size: 0.92rem; width: 100%;
+  min-height: 44px;
 }
 .btn:active { transform: scale(.98); }
 .btn.ghost { background: var(--surface-2); color: var(--ink-2); }
@@ -492,29 +416,17 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .ern:last-child { margin-bottom: 0; }
 .ern:active { background: var(--primary-soft); transform: scale(.98); }
-.ern-d {
-  width: 44px; height: 44px; border-radius: 12px; flex: none;
-  display: grid; place-items: center; align-content: center;
-  background: var(--surface); line-height: 1.05;
-}
-.ern-d b {
-  font-size: 1.05rem; font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.ern-d i { font-style: normal; font-size: .6rem; color: var(--muted); }
 /* Today and tomorrow are the ones worth reacting to. */
-.ern-d.soon { background: rgba(207, 138, 31, .16); }
-.ern-d.soon b { color: #a06a12; }
 .ern-id { min-width: 0; }
 .ern-id > span { display: block; }
-.ern .sym { font-weight: 800; font-size: .88rem; }
+.ern .sym { font-weight: 800; font-size: 0.88rem; }
 .ern .nm, .ern .mini {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ern .nm { font-size: .72rem; color: var(--ink-2); }
-.ern .mini { font-size: .68rem; color: var(--muted); margin-top: 1px; }
+.ern .nm { font-size: 0.8125rem; color: var(--ink-2); }
+.ern .mini { font-size: 0.8125rem; color: var(--muted); margin-top: 1px; }
 .ern-sc {
-  font-size: .92rem; font-weight: 800;
+  font-size: 0.92rem; font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
@@ -523,7 +435,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .sync-box {
   direction: ltr; text-align: left;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .72rem; line-height: 1.5; color: var(--ink-2);
+  font-size: 0.8125rem; line-height: 1.5; color: var(--ink-2);
   background: var(--surface-2); border-radius: var(--r-sm);
   padding: 11px 12px; max-height: 190px;
   overflow: auto; white-space: pre;
@@ -543,7 +455,7 @@ a.btn { display: block; text-decoration: none; }
 }
 .trade:last-child { margin-bottom: 0; }
 .tr-top { display: flex; align-items: center; gap: 9px; }
-.tr-sym { font-weight: 800; font-size: 1rem; padding: 0; }
+.tr-sym { font-weight: 800; font-size: 1rem; padding: 11px 2px; min-height: 44px; }
 .tr-r {
   margin-inline-start: auto; font-size: 1rem; font-weight: 800;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
@@ -551,9 +463,11 @@ a.btn { display: block; text-decoration: none; }
 .tr-r.up { color: var(--gain); }
 .tr-r.down { color: var(--loss); }
 .tr-x {
-  width: 26px; height: 26px; border-radius: 8px; flex: none;
+  /* 44px of touch around a small glyph. A delete beside a row you meant
+     to open is exactly where an under-sized target costs something. */
+  width: 44px; height: 44px; border-radius: 10px; flex: none;
   display: grid; place-items: center; color: var(--muted);
-  background: var(--surface); font-size: .88rem; font-weight: 700;
+  background: transparent; font-size: 0.88rem; font-weight: 700;
 }
 .tr-now { display: flex; align-items: baseline; gap: 9px; margin-top: 2px; }
 .tr-now .pr {
@@ -561,7 +475,7 @@ a.btn { display: block; text-decoration: none; }
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .tr-now .pl {
-  font-size: .82rem; font-weight: 700;
+  font-size: 0.82rem; font-weight: 700;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .tr-now .pl.up { color: var(--gain); }
@@ -596,10 +510,10 @@ a.btn { display: block; text-decoration: none; }
 }
 .rail-lb {
   display: flex; justify-content: space-between; direction: ltr;
-  font-size: .68rem; color: var(--ink-2); font-weight: 600;
+  font-size: 0.8125rem; color: var(--ink-2); font-weight: 600;
 }
 .tr-meta {
-  font-size: .7rem; color: var(--muted); margin-top: 7px;
+  font-size: 0.8125rem; color: var(--muted); margin-top: 7px;
   direction: rtl;
 }
 
@@ -607,7 +521,7 @@ a.btn { display: block; text-decoration: none; }
 .guard { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .g-row {
   display: flex; align-items: flex-start; gap: 7px;
-  font-size: .74rem; line-height: 1.5;
+  font-size: 0.8125rem; line-height: 1.5;
   padding: 8px 10px; border-radius: 10px;
 }
 .g-row.warn { background: rgba(207,138,31,.12); color: #8a5d10; }
@@ -615,48 +529,76 @@ a.btn { display: block; text-decoration: none; }
 .g-i {
   width: 15px; height: 15px; border-radius: 999px; flex: none;
   display: grid; place-items: center; margin-top: 1px;
-  font-size: .6rem; font-weight: 800; color: #fff;
+  font-size: 0.8125rem; font-weight: 800; color: #fff;
 }
 .g-row.warn .g-i { background: var(--watch); }
 .g-row.bad .g-i { background: var(--alert); }
 
 /* ---- journal ---- */
 .jrow {
-  display: grid; grid-template-columns: auto 1fr auto auto;
-  align-items: center; gap: 9px;
-  padding: 9px 11px; border-radius: var(--r-sm);
+  display: grid; grid-template-columns: 6px auto 1fr auto auto;
+  align-items: center; gap: 8px;
+  padding: 11px 12px; border-radius: var(--r-sm);
   background: var(--surface-2); margin-bottom: 7px;
+  min-height: 48px;
 }
 .jrow:last-child { margin-bottom: 0; }
-.jrow .sym { font-weight: 800; font-size: .85rem; }
+.jdel {
+  width: 44px; height: 44px; border-radius: 50%; border: none;
+  background: transparent; color: var(--muted); font-size: 1.1rem;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  -webkit-tap-highlight-color: transparent; margin: -8px -6px -8px 0;
+}
+.jdel:active { background: rgba(255, 59, 48, .12); color: var(--loss); }
+.jdel.confirm { color: var(--loss); font-weight: 800; font-size: .75rem; }
+.jrow .jdot {
+  width: 6px; height: 6px; border-radius: 50%;
+  flex-shrink: 0;
+}
+.jdot.w { background: var(--gain); }
+.jdot.l { background: var(--loss); }
+.jdot.n { background: var(--muted); opacity: .4; }
+.jrow .sym { font-weight: 800; font-size: 0.88rem; }
 .jrow .dt {
-  font-size: .68rem; color: var(--muted);
+  font-size: 0.8125rem; color: var(--muted);
   direction: ltr; unicode-bidi: isolate; text-align: start;
 }
 .jrow .r {
-  font-size: .85rem; font-weight: 800;
+  font-size: 0.88rem; font-weight: 800;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .jrow .r.up { color: var(--gain); }
 .jrow .r.down { color: var(--loss); }
 
+
+/* ---- setup cards ---- */
+.setup-card {
+  background: var(--surface-2); border-radius: var(--r-sm);
+  padding: 12px 13px; margin-bottom: 10px;
+}
+.setup-card:last-child { margin-bottom: 0; }
+.setup-meta {
+  font-size: 0.8125rem; color: var(--muted); margin-top: 7px;
+  direction: rtl;
+}
+
 /* ---------------------------------------------------------------- states */
 .msg {
-  font-size: .84rem; color: var(--ink-2); line-height: 1.6;
+  font-size: 1rem; color: var(--ink-2); line-height: 1.6;
   background: var(--surface-2); border-radius: var(--r-sm); padding: 12px 13px;
 }
 .err { color: var(--alert); }
-.stamp { font-size: .7rem; color: var(--muted); margin-top: 10px; }
+.stamp { font-size: 0.8125rem; color: var(--muted); margin-top: 10px; }
 .disc {
-  font-size: .7rem; color: var(--ink-2); line-height: 1.55;
+  font-size: 1rem; color: var(--ink-2); line-height: 1.55;
   background: rgba(207, 138, 31, .09); border-radius: var(--r-sm);
   padding: 10px 12px; margin-top: 12px;
 }
 
 /* --------------------------------------------------------------- tabbar */
 .tabbar {
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  --tab-n: 4;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  --tab-n: 3;
   /* Neutral white at low opacity rather than a mint tint: the page ends on a
      warm peach here, and a near-opaque cool tint read as a white slab bolted
      to the bottom. The blur is what makes the labels legible, so the colour
@@ -666,7 +608,7 @@ a.btn { display: block; text-decoration: none; }
   -webkit-backdrop-filter: saturate(150%) blur(18px);
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
-  position: relative; z-index: 6;
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 6;
   --tab-idx: 0;
 }
 .tab-pill {
@@ -680,7 +622,8 @@ a.btn { display: block; text-decoration: none; }
 }
 .tab {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 10px 0 7px; color: var(--muted); transition: color .2s;
+  padding: 10px 0 7px; min-height: 48px; color: var(--muted);
+  transition: color .2s;
 }
 .tab svg {
   width: 23px; height: 23px; fill: none; stroke: currentColor;
@@ -689,7 +632,7 @@ a.btn { display: block; text-decoration: none; }
 }
 .tab:active svg { transform: scale(.88); }
 .tab.on svg { transform: translateY(-1px) scale(1.1); }
-.tab span { font-size: .66rem; font-weight: 600; transition: opacity .2s; }
+.tab span { font-size: 0.8125rem; font-weight: 600; transition: opacity .2s; }
 .tab.on { color: var(--primary-500); }
 
 /* An alert owned by a trade: not deletable here, since closing the trade is
@@ -701,12 +644,12 @@ a.btn { display: block; text-decoration: none; }
 
 /* ---- trade: tag, note, stop suggestions, open exposure ---- */
 .tr-tag {
-  font-size: .64rem; font-weight: 700; padding: 3px 8px;
+  font-size: 0.8125rem; font-weight: 700; padding: 3px 8px;
   border-radius: 999px; background: var(--surface); color: var(--ink-2);
   border: 1px solid var(--border); white-space: nowrap;
 }
 .tr-note {
-  font-size: .74rem; color: var(--ink-2); line-height: 1.5;
+  font-size: 0.8125rem; color: var(--ink-2); line-height: 1.5;
   margin-top: 6px; padding-inline-start: 9px;
   border-inline-start: 2px solid var(--border);
 }
@@ -714,7 +657,7 @@ a.btn { display: block; text-decoration: none; }
 .tr-moves { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .tr-moves .chip {
   background: var(--surface); border: 1px solid var(--border);
-  color: var(--primary-500); font-size: .74rem;
+  color: var(--primary-500); font-size: 0.8125rem;
 }
 .tr-moves .chip.be { color: #a06a12; background: rgba(207, 138, 31, .1); }
 .trade.editing { background: var(--surface); border: 1px solid var(--primary); }
@@ -727,32 +670,22 @@ a.btn { display: block; text-decoration: none; }
   padding: 11px 13px; margin-bottom: 10px;
   border-radius: var(--r-md); background: rgba(207, 138, 31, .10);
 }
-.ex-k { font-size: .74rem; font-weight: 600; color: #8a5d10; }
+.ex-k { font-size: 0.8125rem; font-weight: 600; color: #8a5d10; }
 .ex-v {
-  font-size: .92rem; font-weight: 800; color: #8a5d10; text-align: end;
+  font-size: 0.92rem; font-weight: 800; color: #8a5d10; text-align: end;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
-.ex-n { grid-column: 1 / -1; font-size: .68rem; color: var(--ink-2); }
+.ex-n { grid-column: 1 / -1; font-size: 0.8125rem; color: var(--ink-2); }
 .ex-n:empty { display: none; }
 
-/* Per-setup expectancy in the journal. */
-.tagstats {
-  padding: 11px 12px; margin-bottom: 11px;
-  border-radius: var(--r-md); background: var(--surface-2);
+
+/* ---- TradingView chart ---- */
+.tv-wrap {
+  border-radius: var(--r-sm); overflow: hidden;
+  margin-bottom: 12px; background: var(--surface-2);
+  aspect-ratio: 16 / 10;
 }
-.tstat {
-  display: grid; grid-template-columns: auto 1fr auto;
-  align-items: baseline; gap: 9px; margin-bottom: 6px;
-}
-.tstat:last-of-type { margin-bottom: 0; }
-.tk-name { font-size: .8rem; font-weight: 700; }
-.tk-n { font-size: .68rem; color: var(--muted); }
-.tk-r {
-  font-size: .84rem; font-weight: 800;
-  font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
-}
-.tk-r.up { color: var(--gain); }
-.tk-r.down { color: var(--loss); }
+.tv-frame { width: 100%; height: 100%; border: none; display: block; }
 
 /* ------------------------------------------------------------ watchlist */
 .wl {
@@ -762,27 +695,27 @@ a.btn { display: block; text-decoration: none; }
   background: var(--surface-2); margin-bottom: 8px;
 }
 .wl:last-child { margin-bottom: 0; }
-.wl-id { min-width: 0; text-align: start; padding: 0; }
+.wl-id { min-width: 0; text-align: start; padding: 11px 0; min-height: 44px; }
 .wl-id > span { display: block; }
-.wl .sym { font-weight: 800; font-size: .88rem; }
+.wl .sym { font-weight: 800; font-size: 0.88rem; }
 .wl .nm {
-  font-size: .7rem; color: var(--ink-2);
+  font-size: 0.8125rem; color: var(--ink-2);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .wl-px { text-align: end; white-space: nowrap; }
 .wl-px > span { display: block; }
 .wl .pr {
-  font-weight: 800; font-size: .85rem;
+  font-weight: 800; font-size: 0.85rem;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .wl .d {
-  font-size: .7rem; font-weight: 700;
+  font-size: 0.8125rem; font-weight: 700;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .wl .d.up { color: var(--gain); }
 .wl .d.down { color: var(--loss); }
 .wl-sc {
-  font-size: .9rem; font-weight: 800; min-width: 22px; text-align: center;
+  font-size: 0.9rem; font-weight: 800; min-width: 22px; text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
@@ -803,12 +736,12 @@ a.btn { display: block; text-decoration: none; }
   padding: 8px 6px; text-align: center;
 }
 .mk {
-  display: block; font-size: .64rem; color: var(--muted);
+  display: block; font-size: 0.8125rem; color: var(--muted);
   font-weight: 600; white-space: nowrap;
 }
 .mv {
   display: block; margin-top: 3px;
-  font-size: .86rem; font-weight: 800;
+  font-size: 0.86rem; font-weight: 800;
   font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate;
 }
 .mv.up { color: var(--gain); }
@@ -826,10 +759,15 @@ a.btn { display: block; text-decoration: none; }
 
 /* A card heading that is also the toggle. */
 .card-h.fold-t {
-  width: 100%; text-align: start; padding: 0;
-  margin-bottom: 0; cursor: pointer;
+  width: 100%; text-align: start; padding: 11px 0;
+  min-height: 44px; margin-bottom: 0; cursor: pointer;
 }
-.card-h.fold-t.open { margin-bottom: 14px; }
+.card-h.fold-t.open { margin-bottom: 8px; }
+/* An inline link inside a note is still something a thumb has to hit. */
+.disc a, .score-note a {
+  display: inline-block; padding: 12px 0; font-weight: 700;
+  text-decoration: underline; text-underline-offset: 3px;
+}
 .chev {
   width: 9px; height: 9px; flex: none; margin-inline-start: 2px;
   /* Physical borders, not logical: border-inline-end flips in RTL, which
@@ -852,11 +790,11 @@ a.btn { display: block; text-decoration: none; }
 }
 .day-h:active { background: var(--primary-soft); }
 .day-h.soon { background: rgba(207, 138, 31, .12); }
-.day-n { font-size: .85rem; font-weight: 800; }
+.day-n { font-size: 0.85rem; font-weight: 800; }
 .day-h.soon .day-n { color: #a06a12; }
-.day-d { font-size: .7rem; color: var(--muted); flex: 1; }
+.day-d { font-size: 0.8125rem; color: var(--muted); flex: 1; }
 .day-c {
-  font-size: .7rem; font-weight: 700; color: var(--ink-2);
+  font-size: 0.8125rem; font-weight: 700; color: var(--ink-2);
   background: var(--surface); border-radius: 999px;
   min-width: 20px; text-align: center; padding: 2px 6px;
 }
@@ -867,7 +805,7 @@ a.btn { display: block; text-decoration: none; }
 /* What a scaled-out position has already banked, kept visually apart from the
    open portion's running P&L so the two are never read as one number. */
 .tr-part {
-  margin-top: 8px; font-size: .74rem; color: var(--ink-2);
+  margin-top: 8px; font-size: 0.8125rem; color: var(--ink-2);
   background: var(--surface-2); border-radius: var(--r-sm);
   padding: 6px 9px;
 }
@@ -891,6 +829,10 @@ a.btn { display: block; text-decoration: none; }
   .app {
     height: min(100dvh, 900px);
     box-shadow: var(--shadow);
+  }
+  .tabbar {
+    left: calc(50vw - 310px);
+    right: calc(50vw - 310px);
   }
 }
 
@@ -933,7 +875,7 @@ a.btn { display: block; text-decoration: none; }
   font-size: 1.22rem; font-weight: 800; margin: 0; color: var(--ink);
 }
 #update-card p {
-  font-size: .84rem; color: var(--ink-2); margin: 0; line-height: 1.55;
+  font-size: 0.84rem; color: var(--ink-2); margin: 0; line-height: 1.55;
 }
 #update-card .btn { margin-top: 4px; }
 #update-card .btn.ghost { max-width: none; }
@@ -947,3 +889,51 @@ a.btn { display: block; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .modal-update, #update-card { animation: none; }
 }
+
+/* ------------------------------------------------------- labelled fields */
+/* Every control carries a visible label. A placeholder is not one: it
+   disappears the moment anyone types, which is exactly when you most want to
+   check what the field was asking for. The placeholder now carries an
+   example or a unit instead. */
+.fld {
+  display: flex; flex-direction: column; gap: 4px;
+  flex: 1; min-width: 0;
+}
+.fld > span {
+  font-size: .8125rem; font-weight: 600; color: var(--ink-2);
+  padding-inline-start: 2px;
+}
+.frow > .fld input, .frow > .fld select { width: 100%; }
+
+/* Said where the field is, not at the top of the card. */
+.fld-err {
+  font-size: .8125rem; font-weight: 600; color: var(--alert);
+  line-height: 1.5; margin: 6px 0 2px;
+}
+.fld-err:empty { display: none; }
+.fld-err.warn { color: var(--watch); }
+
+/* ---- close / scale-out panel, in place of the old prompt() boxes ---- */
+.panel {
+  margin-top: 11px; padding: 13px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.panel-t {
+  font-size: .8125rem; font-weight: 700; color: var(--ink);
+  margin-bottom: 9px;
+}
+.panel .btn[disabled] { opacity: .45; }
+
+/* ---- toast ---- */
+.toast {
+  position: fixed; bottom: calc(72px + env(safe-area-inset-bottom) + 12px);
+  left: 50%; transform: translateX(-50%) translateY(20px);
+  background: var(--ink); color: #fff; font-size: 0.88rem; font-weight: 600;
+  padding: 10px 20px; border-radius: 999px; z-index: 200;
+  opacity: 0; pointer-events: none;
+  transition: opacity .22s, transform .22s cubic-bezier(.22, 1, .36, 1);
+  white-space: nowrap; max-width: calc(100vw - 40px);
+  overflow: hidden; text-overflow: ellipsis;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
