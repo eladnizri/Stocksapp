@@ -13,7 +13,7 @@ const $ = (s, r = document) => r.querySelector(s);
 
 const K = {
   setups: 'sw_setups', trades: 'sw_trades', alerts: 'sw_alerts',
-  lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme', watchlist: 'sw_watchlist',
+  lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme', watchlist: 'sw_watchlist', wlmode: 'sw_wlmode',
   range: 'sw_range', rsi: 'sw_rsi', dirty: 'sw_dirty', synced: 'sw_synced',
   // Carried over from the previous app: the token, the risk settings, the key.
   risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api'
@@ -67,15 +67,42 @@ function num(el) {
   return isFinite(v) ? v : NaN;
 }
 
-function haptic(ms = 8) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+/* iOS has no vibrate API, but toggling a native switch control plays the
+   system selection haptic (iOS 18+). Only works inside a user gesture. */
+let HAPTIC_SW = null;
+function haptic(ms = 8) {
+  try {
+    if (navigator.vibrate) { navigator.vibrate(ms); return; }
+    if (!HAPTIC_SW) {
+      HAPTIC_SW = document.createElement('label');
+      HAPTIC_SW.setAttribute('aria-hidden', 'true');
+      HAPTIC_SW.style.display = 'none';
+      HAPTIC_SW.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+      document.body.appendChild(HAPTIC_SW);
+    }
+    HAPTIC_SW.click();
+  } catch (e) {}
+}
 
 let toastT = 0;
-function toast(msg) {
+/* action: { label, fn } adds a button, e.g. Undo, and keeps the toast up longer. */
+function toast(msg, action) {
   const el = $('#toast');
-  el.textContent = msg;
+  el.textContent = '';
+  const t = document.createElement('span');
+  t.textContent = msg;
+  el.appendChild(t);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-act';
+    b.textContent = action.label;
+    b.onclick = () => { clearTimeout(toastT); el.classList.remove('show'); haptic(8); action.fn(); };
+    el.appendChild(b);
+  }
+  el.classList.toggle('has-act', !!action);
   el.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.remove('show'), 2400);
+  toastT = setTimeout(() => el.classList.remove('show'), action ? 5000 : 2400);
 }
 
 /* Stops a second tap landing while the first is still being handled. */
@@ -195,10 +222,10 @@ function priceOf(sym) {
   const c = CANDLES[sym];
   return c && c.bars.length ? c.bars[c.bars.length - 1].close : null;
 }
-function setPx(sym, p, at) {
+function setPx(sym, p, at, c) {
   const cur = PX[sym];
   if (cur && cur.at >= at) return false;
-  PX[sym] = { p, at };
+  PX[sym] = { p, at, c: c == null ? null : c };
   PRICES_AT = Math.max(PRICES_AT, at);
   return true;
 }
@@ -211,7 +238,7 @@ async function loadTickers(force) {
     const at = Date.parse(d.generated) || Date.now();
     let any = false;
     for (const [s, q] of Object.entries(d.quotes || {})) {
-      if (q && q.p != null && setPx(s, q.p, at)) any = true;
+      if (q && q.p != null && setPx(s, q.p, at, q.c)) any = true;
     }
     if (any) onPrices();
   } catch (e) { /* offline: keep what is on screen */ }
@@ -220,12 +247,12 @@ async function loadTickers(force) {
 async function loadFinnhub() {
   const key = String(store.get(K.api, '') || '').trim();
   if (!key) return;
-  const syms = [...new Set([CUR.sym, ...openTrades().map(t => t.s), ...SETUPS.map(s => s.s)]
+  const syms = [...new Set([CUR.sym, ...openTrades().map(t => t.s), ...SETUPS.map(s => s.s), ...WATCHLIST]
     .filter(Boolean))].slice(0, 25);
   const got = await Promise.all(syms.map(s =>
     getJson('https://finnhub.io/api/v1/quote?symbol=' + encodeURIComponent(s) +
             '&token=' + encodeURIComponent(key), 8000)
-      .then(d => (d && d.c > 0 ? setPx(s, d.c, Date.now()) : false))
+      .then(d => (d && d.c > 0 ? setPx(s, d.c, Date.now(), d.dp) : false))
       .catch(() => false)));
   if (got.some(Boolean)) onPrices();
 }
@@ -240,7 +267,55 @@ function startPolling() {
 function onPrices() {
   paintChartLive();
   paintActiveLive();
+  paintWatchlist();
   paintDot();
+}
+
+/* Today's move: from the bars when loaded (same basis as the chart header),
+   else from the quote's own percentage. */
+function dayChange(sym) {
+  const p = priceOf(sym);
+  if (p == null) return null;
+  const bars = barsOf(sym);
+  if (bars.length >= 2) {
+    const prev = bars[bars.length - 2].close;
+    return { pct: (p / prev - 1) * 100, abs: p - prev };
+  }
+  const c = PX[sym] && PX[sym].c;
+  if (c == null || !isFinite(c)) return null;
+  return { pct: c, abs: p - p / (1 + c / 100) };
+}
+
+/* NYSE regular session, 9:30-16:00 ET on weekdays.
+   shortcut: ignores exchange holidays; add a holiday list if that matters. */
+function marketStatus(now = Date.now()) {
+  const et = etParts(now);
+  let d = new Date(et.day + 'T12:00:00Z').getUTCDay();
+  const weekday = d >= 1 && d <= 5;
+  const open = weekday && et.min >= 570 && et.min < 960;
+  let mins;
+  if (open) mins = 960 - et.min;
+  else if (weekday && et.min < 570) mins = 570 - et.min;
+  else {
+    mins = 1440 - et.min + 570;
+    d = (d + 1) % 7;
+    while (d === 0 || d === 6) { mins += 1440; d = (d + 1) % 7; }
+  }
+  return { open, mins, at: now + mins * 60e3 };
+}
+
+const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const hm = ts => new Date(ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+function marketLine() {
+  const m = marketStatus();
+  if (m.open) {
+    const h = Math.floor(m.mins / 60), mm = m.mins % 60;
+    return { open: true, text: 'השוק פתוח · נסגר בעוד ' + (h ? h + ':' + pad(mm) + ' שע׳' : mm + ' דק׳') };
+  }
+  const at = new Date(m.at), today = new Date();
+  const dd = Math.round((new Date(at.toDateString()) - new Date(today.toDateString())) / 864e5);
+  const when = dd === 0 ? 'היום' : dd === 1 ? 'מחר' : 'ביום ' + HE_DAYS[at.getDay()];
+  return { open: false, text: 'השוק סגור · נפתח ' + when + ' ב-' + hm(m.at) };
 }
 
 /* =============================================================== candles */
@@ -606,68 +681,262 @@ function clearRecent(btn) {
   setRecent(keep ? { [CUR.sym]: keep } : {});
 }
 
+/* Adding or removing a symbol changes what the runner builds candles for. */
+function setWatchlist(next) {
+  const before = chartSymbols().join();
+  WATCHLIST = next;
+  store.set(K.watchlist, WATCHLIST);
+  if (chartSymbols().join() !== before) queueSync();
+}
+
 function addToWatchlist(sym) {
   if (WATCHLIST.includes(sym)) return;
-  WATCHLIST = [sym, ...WATCHLIST];
-  store.set(K.watchlist, WATCHLIST);
+  setWatchlist([sym, ...WATCHLIST]);
 }
 
 function removeFromWatchlist(sym) {
-  WATCHLIST = WATCHLIST.filter(s => s !== sym);
-  store.set(K.watchlist, WATCHLIST);
-  if (CUR.sym === sym) backToList();
-  renderWatchlist();
+  const i = WATCHLIST.indexOf(sym);
+  if (i < 0) return;
+  setWatchlist(WATCHLIST.filter(s => s !== sym));
+  if (CUR.sym === sym && $('#chartBox').hidden === false) backToList();
+  const row = document.querySelector('.wl-row[data-sym="' + sym + '"]');
+  if (row) {
+    row.style.height = row.offsetHeight + 'px';
+    row.offsetHeight;                      // commit the start height for the collapse
+    row.classList.add('gone');
+  }
+  haptic(12);
+  setTimeout(renderWatchlist, row ? 260 : 0);
+  toast(sym + ' הוסר מהרשימה', { label: 'ביטול', fn: () => {
+    if (WATCHLIST.includes(sym)) return;
+    const next = WATCHLIST.slice();
+    next.splice(Math.min(i, next.length), 0, sym);
+    setWatchlist(next);
+    renderWatchlist();
+    const back = document.querySelector('.wl-row[data-sym="' + sym + '"]');
+    if (back) back.classList.add('wl-new');
+  } });
 }
 
 function backToList() {
   document.getElementById('chartHome').hidden = false;
   document.getElementById('chartBox').hidden = true;
   renderWatchlist();
+  paintTopbar();
 }
 
-function showWlDelete(card, sym) {
-  if (card.querySelector('.wl-del')) return;
-  haptic(10);
-  const row = document.createElement('div');
-  row.className = 'wl-del';
-  row.innerHTML = `<button class="btn danger sm" onclick="event.stopPropagation();removeFromWatchlist('${esc(sym)}')">הסר מהרשימה</button><button class="btn ghost sm" onclick="event.stopPropagation();renderWatchlist()">ביטול</button>`;
-  card.appendChild(row);
+/* ---- Watchlist rows, after the Apple Stocks list: symbol and status on one
+   side, a month sparkline in the middle, price and a change capsule that
+   flips between % and $ on the other. */
+let WL_MODE = store.get(K.wlmode, 'pct');
+const WL_TRY = {};
+const WL_NONE = {};            // the runner has no bars for these yet
+
+function sparkSvg(sym) {
+  const bars = barsOf(sym).slice(-22);
+  if (bars.length < 2) return `<span class="wl-spark${WL_NONE[sym] ? '' : ' sk'}" aria-hidden="true"></span>`;
+  const v = bars.map(b => b.close);
+  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
+  const pts = v.map((c, i) => (i / (v.length - 1) * 64).toFixed(1) + ',' + (26 - (c - lo) / span * 24).toFixed(1));
+  const base = (26 - (v[0] - lo) / span * 24).toFixed(1);
+  const dir = v.at(-1) >= v[0] ? 'up' : 'down';
+  return `<svg class="wl-spark ${dir}" viewBox="0 0 64 28" preserveAspectRatio="none" aria-hidden="true">` +
+    `<line x1="0" x2="64" y1="${base}" y2="${base}" class="base"/>` +
+    `<polygon points="0,28 ${pts.join(' ')} 64,28" class="area"/>` +
+    `<polyline points="${pts.join(' ')}"/></svg>`;
+}
+
+function wlStatus(sym) {
+  const out = [];
+  const p = priceOf(sym);
+  const trade = openTrades().find(t => t.s === sym);
+  const setup = !trade && SETUPS.find(s => s.s === sym);
+  if (trade) {
+    const r = tradeNow(trade).r;
+    out.push(`<span class="${cls(r)}">פעיל · ${ltr(rFmt(r))}</span>`);
+  } else if (setup && p != null && setup.entry > 0) {
+    const below = (setup.dir || 'above') === 'below';
+    const hit = below ? p <= setup.entry : p >= setup.entry;
+    const dist = Math.abs(setup.entry / p - 1) * 100;
+    out.push(hit ? '<span class="warn-t">הגיע לכניסה</span>'
+      : `סטאפ · ${ltr(fmt(dist, 1) + '%')} לכניסה`);
+  }
+  const er = erDays(CANDLES[sym] && CANDLES[sym].er);
+  if (er != null && er <= 14) out.push('<span class="warn-t">דוחות ' + erWhen(er) + '</span>');
+  return out.join(' · ');
+}
+
+function wlMain(sym) {
+  const p = priceOf(sym);
+  const ch = dayChange(sym);
+  const none = WL_NONE[sym] && p == null;
+  const st = none ? 'הנתונים יגיעו בעדכון הבא' : wlStatus(sym);
+  const chg = none ? '' : ch == null ? '<span class="wl-chg sk"></span>'
+    : `<button class="wl-chg ${ch.pct >= 0 ? 'up' : 'down'}" type="button" aria-label="החלף בין אחוז לדולר">` +
+      (WL_MODE === 'abs' ? signed(ch.abs) : pctFmt(ch.pct, 2)) + '</button>';
+  return `<div class="wl-l"><div class="wl-sym">${esc(sym)}</div>${st ? `<div class="wl-st">${st}</div>` : ''}</div>` +
+    (none ? '' : sparkSvg(sym)) +
+    `<div class="wl-r">${none ? '<div class="wl-price">—</div>' : p == null ? '<span class="wl-price sk"></span>'
+      : `<div class="wl-price">${fmt(p)}</div>`}${chg}</div>`;
 }
 
 function renderWatchlist() {
-  const el = document.getElementById('watchlistCards');
-  const emptyEl = document.getElementById('chartEmpty');
+  const el = $('#watchlistCards');
+  const emptyEl = $('#chartEmpty');
   if (!el) return;
-  if (!WATCHLIST.length) {
-    el.innerHTML = '';
-    if (emptyEl) emptyEl.hidden = false;
-    return;
-  }
-  if (emptyEl) emptyEl.hidden = true;
-  el.innerHTML = WATCHLIST.map(sym => {
-    const bars = barsOf(sym);
-    const last = bars.at(-1);
-    const prev = bars.at(-2);
-    const price = last ? '$' + fmt(last.close) : '—';
-    const chgPct = (last && prev) ? (last.close - prev.close) / prev.close * 100 : null;
-    const chgStr = chgPct != null ? (chgPct >= 0 ? '+' : '') + fmt(chgPct) + '%' : '';
-    const chgCls = chgPct != null ? (chgPct >= 0 ? 'up' : 'down') : '';
-    const trade = openTrades().find(t => t.s === sym);
-    const setup = !trade && SETUPS.find(s => s.s === sym);
-    const badge = trade ? '<span class="badge ok">פעיל</span>' :
-                  setup ? '<span class="badge warn">סטאפ</span>' : '';
-    return `<div class="wl-card" onclick="openSymbol('${esc(sym)}')" data-wlsym="${esc(sym)}">
-      <div class="wl-sym">${esc(sym)} ${badge}</div>
-      <div class="wl-px"><div class="wl-price">${price}</div><div class="wl-chg ${chgCls}">${chgStr}</div></div>
-    </div>`;
-  }).join('');
-  el.querySelectorAll('.wl-card').forEach(card => {
-    const sym = card.dataset.wlsym;
-    let timer;
-    card.addEventListener('touchstart', () => { timer = setTimeout(() => showWlDelete(card, sym), 500); }, { passive: true });
-    card.addEventListener('touchend', () => clearTimeout(timer), { passive: true });
-    card.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
+  OPEN_ROW = null;
+  emptyEl.hidden = WATCHLIST.length > 0;
+  el.hidden = !WATCHLIST.length;
+  el.innerHTML = WATCHLIST.map(sym => `<div class="wl-row" data-sym="${esc(sym)}" role="listitem">
+      <button class="wl-act" type="button" tabindex="-1" aria-label="הסר את ${esc(sym)} מהרשימה">הסר</button>
+      <div class="wl-main" role="button" tabindex="0" aria-label="פתח גרף ${esc(sym)}">${wlMain(sym)}</div>
+    </div>`).join('');
+  el.querySelectorAll('.wl-row').forEach(r => { r.dataset.p = priceOf(r.dataset.sym) ?? ''; });
+  paintMarket();
+  // Rows without bars yet: fetch them, at most once a minute per symbol.
+  WATCHLIST.forEach(sym => {
+    if (CANDLES[sym] || CANDLE_REQ[sym] || Date.now() - (WL_TRY[sym] || 0) < 60e3) return;
+    WL_TRY[sym] = Date.now();
+    loadCandles(sym).then(c => { WL_NONE[sym] = !c; paintWatchlist(); }).catch(() => {});
   });
+}
+
+/* Repaint in place, so an open swipe or a scroll position survives a tick. */
+function paintWatchlist() {
+  const el = $('#watchlistCards');
+  if (!el || $('#chartHome').hidden) return;
+  el.querySelectorAll('.wl-row').forEach(row => {
+    const sym = row.dataset.sym;
+    const main = row.querySelector('.wl-main');
+    main.innerHTML = wlMain(sym);
+    const p = priceOf(sym), was = row.dataset.p === '' ? null : +row.dataset.p;
+    if (p != null && was != null && p !== was) flash(main.querySelector('.wl-price'), p > was);
+    row.dataset.p = p ?? '';
+  });
+  paintMarket();
+}
+
+function paintMarket() {
+  const m = marketLine();
+  const ln = $('#mktLine');
+  if (ln) { ln.textContent = m.text; ln.classList.toggle('open', m.open); }
+  const ft = $('#wlFoot');
+  if (ft) ft.textContent = WATCHLIST.length && PRICES_AT ? 'עודכן ' + hm(PRICES_AT) : '';
+}
+
+function flash(el, up) {
+  if (!el) return;
+  el.classList.remove('flash-up', 'flash-dn');
+  el.offsetWidth;                          // restart the animation
+  el.classList.add(up ? 'flash-up' : 'flash-dn');
+}
+
+/* Swipe toward the content's start (rightward in RTL) to reveal Remove;
+   a full swipe removes. Long-press opens it too, for people who don't swipe. */
+const SWIPE_W = 88;
+let OPEN_ROW = null, SW = null, NO_CLICK = 0;
+function setSwipe(row, x, animate) {
+  const main = row.querySelector('.wl-main');
+  main.style.transition = animate ? '' : 'none';
+  main.style.transform = x ? `translateX(${x}px)` : '';
+  row.querySelector('.wl-act').style.width = Math.max(SWIPE_W, x) + 'px';
+}
+function openSwipe(row) {
+  if (OPEN_ROW && OPEN_ROW !== row) closeSwipe();
+  setSwipe(row, SWIPE_W, true);
+  row.classList.add('open');
+  row.querySelector('.wl-act').tabIndex = 0;
+  OPEN_ROW = row;
+}
+function closeSwipe() {
+  const row = OPEN_ROW;
+  OPEN_ROW = null;
+  if (!row) return;
+  setSwipe(row, 0, true);
+  row.classList.remove('open', 'full');
+  row.querySelector('.wl-act').tabIndex = -1;
+}
+
+function initWatchlist() {
+  const el = $('#watchlistCards');
+  el.addEventListener('touchstart', e => {
+    const row = e.target.closest('.wl-row');
+    if (!row || e.target.closest('.wl-act') || e.touches.length > 1) return;
+    if (OPEN_ROW && OPEN_ROW !== row) closeSwipe();
+    const t = e.touches[0];
+    SW = { row, x0: t.clientX, y0: t.clientY, x: 0, axis: null, full: false,
+           base: row.classList.contains('open') ? SWIPE_W : 0 };
+    SW.lp = setTimeout(() => {
+      if (!SW || SW.axis) return;
+      SW.axis = 'lp';
+      haptic(10);
+      openSwipe(row);
+    }, 500);
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (!SW || SW.axis === 'y' || SW.axis === 'lp') return;
+    const t = e.touches[0], dx = t.clientX - SW.x0, dy = t.clientY - SW.y0;
+    if (!SW.axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      clearTimeout(SW.lp);
+      SW.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (SW.axis === 'y') return;
+    }
+    const w = SW.row.offsetWidth;
+    SW.x = clamp(SW.base + dx, 0, w);
+    setSwipe(SW.row, SW.x, false);
+    const full = SW.x > w * .55;
+    if (full !== SW.full) { SW.full = full; SW.row.classList.toggle('full', full); if (full) haptic(10); }
+  }, { passive: true });
+  const end = () => {
+    if (!SW) return;
+    clearTimeout(SW.lp);
+    const { row, axis, x, full } = SW;
+    SW = null;
+    if (axis === 'lp') { NO_CLICK = Date.now() + 350; return; }
+    if (axis !== 'x') return;
+    NO_CLICK = Date.now() + 350;
+    if (full) { setSwipe(row, row.offsetWidth, true); removeFromWatchlist(row.dataset.sym); }
+    else if (x > SWIPE_W / 2) openSwipe(row);
+    else { OPEN_ROW = row; closeSwipe(); }
+  };
+  el.addEventListener('touchend', end, { passive: true });
+  el.addEventListener('touchcancel', end, { passive: true });
+  el.addEventListener('click', e => {
+    if (Date.now() < NO_CLICK) return;
+    const row = e.target.closest('.wl-row');
+    if (!row) return;
+    if (e.target.closest('.wl-act')) { removeFromWatchlist(row.dataset.sym); return; }
+    if (OPEN_ROW) { closeSwipe(); return; }
+    if (e.target.closest('.wl-chg')) {
+      WL_MODE = WL_MODE === 'pct' ? 'abs' : 'pct';
+      store.set(K.wlmode, WL_MODE);
+      haptic(6);
+      paintWatchlist();
+      return;
+    }
+    openSymbol(row.dataset.sym);
+  });
+  el.addEventListener('keydown', e => {
+    const main = e.target.closest('.wl-main');
+    if (!main) return;
+    const row = main.parentNode;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSymbol(row.dataset.sym); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeFromWatchlist(row.dataset.sym); }
+  });
+  // Mouse: right-click reveals Remove, like a long-press.
+  el.addEventListener('contextmenu', e => {
+    const row = e.target.closest('.wl-row');
+    if (!row) return;
+    e.preventDefault();
+    openSwipe(row);
+  });
+  document.addEventListener('touchstart', e => {
+    if (OPEN_ROW && !OPEN_ROW.contains(e.target)) closeSwipe();
+  }, { passive: true, capture: true });
+  document.addEventListener('mousedown', e => {
+    if (OPEN_ROW && !OPEN_ROW.contains(e.target)) closeSwipe();
+  }, true);
 }
 
 async function openSymbol(raw, opts = {}) {
@@ -682,6 +951,7 @@ async function openSymbol(raw, opts = {}) {
   addToWatchlist(sym);
   $('#chartHome').hidden = true;
   $('#chartBox').hidden = false;
+  paintTopbar();
   clearTimeout(CUR.poll);
   ensureChart();
   paintHead();
@@ -1028,7 +1298,10 @@ function paintHead() {
   $('#cSym').textContent = sym;
   const bars = barsOf(sym);
   const p = priceOf(sym);
-  $('#cPx').textContent = p == null ? '' : '$' + fmt(p);
+  const px = $('#cPx');
+  px.textContent = p == null ? '' : '$' + fmt(p);
+  if (p != null && CUR.pxSym === sym && CUR.px != null && p !== CUR.px) flash(px, p > CUR.px);
+  CUR.px = p; CUR.pxSym = sym;
   const n = bars.length;
   const prev = n >= 2 ? bars[n - 2].close : null;
   const chg = (p != null && prev) ? (p / prev - 1) * 100 : null;
@@ -1322,7 +1595,7 @@ function renderAlertList() {
       <button class="sym-btn" onclick="openSymbol('${a.s}')">${a.s}</button>
       <div class="cond">${a.d === 'above' ? 'עולה מעל' : 'יורדת מתחת ל-'} <b>${usd(a.p)}</b>
         ${p != null ? `<div class="kind">כעת ${ltr(usd(p))} · ${ltr(pctFmt((a.p / p - 1) * 100))}</div>` : ''}</div>
-      <button class="icon-x" onclick="if (confirmTap(this,'מחק')) deleteAlert(${a.id})" aria-label="מחק התראה">✕</button>
+      <button class="icon-x" onclick="deleteAlert(${a.id})" aria-label="מחק התראה">✕</button>
     </div>`;
   }).join('');
   $('#alertsList').innerHTML = (rows || '<div class="empty-card">אין התראות ידניות. מוסיפים מהגרף עם כפתור "התראה".</div>') +
@@ -1331,10 +1604,17 @@ function renderAlertList() {
 }
 
 function deleteAlert(id) {
+  const i = ALERTS.findIndex(a => a.id === id);
+  if (i < 0) return;
+  const gone = ALERTS[i];
   ALERTS = ALERTS.filter(a => a.id !== id);
   saveAlerts();
   renderAlertList();
-  toast('ההתראה נמחקה');
+  toast('ההתראה נמחקה', { label: 'ביטול', fn: () => {
+    ALERTS.splice(Math.min(i, ALERTS.length), 0, gone);
+    saveAlerts();
+    renderAlertList();
+  } });
 }
 
 function tradeCard(t) {
@@ -1646,7 +1926,7 @@ function setupActions(s) {
   return `<div class="btns">
     <button class="btn" onclick="openPanel('s',${s.id},'enter')">נכנסתי</button>
     <button class="btn ghost" onclick="openSymbol('${s.s}', { edit: findSetup(${s.id}) })">ערוך</button>
-    <button class="btn text" onclick="if (confirmTap(this,'למחוק?')) deleteSetup(${s.id})">מחק</button>
+    <button class="btn text" onclick="deleteSetup(${s.id})">מחק</button>
   </div>`;
 }
 
@@ -1666,11 +1946,18 @@ function doEnter(id, btn) {
 }
 
 function deleteSetup(id) {
+  const i = SETUPS.findIndex(s => s.id === id);
+  if (i < 0) return;
+  const gone = SETUPS[i];
   SETUPS = SETUPS.filter(s => s.id !== id);
   delete PANEL['s' + id];
   saveSetups();
   renderActive();
-  toast('הסטאפ נמחק');
+  toast('הסטאפ נמחק', { label: 'ביטול', fn: () => {
+    SETUPS.splice(Math.min(i, SETUPS.length), 0, gone);
+    saveSetups();
+    renderActive();
+  } });
 }
 
 /* Small, non-interactive charts on the cards. */
@@ -2011,6 +2298,7 @@ function chartSymbols() {
   TRADES.forEach(t => { if (t.status === 'closed' && !t.barsDone && (t.closed || '') >= cut) set.add(t.s); });
   const recentCut = Date.now() - 7 * 864e5;
   Object.keys(RECENT).forEach(s => { if (RECENT[s] >= recentCut) set.add(s); });
+  WATCHLIST.forEach(s => set.add(s));
   return [...set].sort();
 }
 
@@ -2167,6 +2455,92 @@ function goTab(name, focusId, fromHistory) {
     });
   }
   if (changedTab) haptic(6);
+  paintTopbar();
+}
+
+/* ---- Large titles collapse into a small glass bar as the page scrolls,
+   as on iOS. Tapping the bar scrolls back to the top. */
+let TOPBAR_RAF = 0;
+function paintTopbar() {
+  TOPBAR_RAF = 0;
+  const pg = document.querySelector('.page.on'), bar = $('#topbar');
+  if (!pg || !bar) return;
+  const barB = bar.getBoundingClientRect().bottom;
+  let title = '', head = null;
+  if (pg.id === 'p-chart' && !$('#chartBox').hidden) { title = CUR.sym || ''; head = $('.sym-head'); }
+  else { head = pg.querySelector('.top h1'); title = head ? head.textContent : ''; }
+  bar.classList.toggle('on', pg.scrollTop > 2);
+  bar.classList.toggle('titled', !!head && head.getBoundingClientRect().bottom < barB);
+  const t = $('#topTitle');
+  if (t.textContent !== title) t.textContent = title;
+}
+function topbarSoon() { if (!TOPBAR_RAF) TOPBAR_RAF = requestAnimationFrame(paintTopbar); }
+
+/* ---- Pull to refresh on the list pages. The page follows the finger with
+   resistance; past the threshold a tick plays and letting go refreshes. */
+const PTR_AT = 64;
+let REFRESHING = false;
+function canPull(pg, target) {
+  if (!pg || REFRESHING || pg.scrollTop > 0) return false;
+  if (pg.id === 'p-active') return !target.closest('.mini, .chart-wrap, input, textarea');
+  return pg.id === 'p-chart' && $('#chartBox').hidden && !target.closest('input');
+}
+function initPullRefresh() {
+  const ptr = $('#ptr');
+  let P = null;
+  const set = (pg, y, animate) => {
+    pg.style.transition = ptr.style.transition = animate ? '' : 'none';
+    pg.style.transform = y ? `translateY(${y}px)` : '';
+    ptr.style.opacity = Math.min(1, y / PTR_AT);
+    ptr.style.transform = `translate(-50%, ${Math.min(y, PTR_AT) - PTR_AT}px) rotate(${y * 4}deg)`;
+  };
+  document.addEventListener('touchstart', e => {
+    const pg = e.target.closest('.page.on');
+    P = canPull(pg, e.target) && e.touches.length === 1
+      ? { pg, x0: e.touches[0].clientX, y0: e.touches[0].clientY, y: 0, armed: false, axis: null } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!P) return;
+    const dx = e.touches[0].clientX - P.x0, dy = e.touches[0].clientY - P.y0;
+    if (!P.axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      P.axis = dy > Math.abs(dx) && P.pg.scrollTop <= 0 ? 'pull' : 'no';
+    }
+    if (P.axis !== 'pull' || (SW && (SW.axis === 'x' || SW.axis === 'lp'))) return;
+    P.y = clamp(dy * .5, 0, 110);
+    set(P.pg, P.y, false);
+    const armed = P.y >= PTR_AT;
+    if (armed !== P.armed) { P.armed = armed; if (armed) haptic(10); }
+  }, { passive: true });
+  const end = () => {
+    if (!P) return;
+    const { pg, armed, axis } = P;
+    P = null;
+    if (axis !== 'pull') return;
+    if (!armed) { set(pg, 0, true); return; }
+    set(pg, PTR_AT - 8, true);
+    ptr.classList.add('spin');
+    refreshAll().finally(() => { ptr.classList.remove('spin'); set(pg, 0, true); });
+  };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', end, { passive: true });
+}
+
+async function refreshAll() {
+  REFRESHING = true;
+  const t0 = Date.now();
+  const syms = [...new Set([...WATCHLIST, ...openTrades().map(t => t.s), ...SETUPS.map(s => s.s)])];
+  try {
+    const res = await Promise.allSettled([loadTickers(true), loadFinnhub(), ...syms.map(s => loadCandles(s, true))]);
+    if (!navigator.onLine || (res.length > 2 && res.every(r => r.status === 'rejected' || r.value == null)))
+      toast('לא הצלחתי לרענן. בדוק את החיבור');
+    // Long enough for the spinner to register as a refresh.
+    await new Promise(r => setTimeout(r, Math.max(0, 600 - (Date.now() - t0))));
+  } finally {
+    REFRESHING = false;
+  }
+  onPrices();
+  if (TAB === 'active') renderActive(); else paintWatchlist();
 }
 
 /* ======================================================== update / boot */
@@ -2226,7 +2600,15 @@ function boot() {
   document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.v)));
   new ResizeObserver(() => requestAnimationFrame(layoutPills)).observe($('#chartWrap'));
   renderRecent();
+  initWatchlist();
+  initPullRefresh();
   renderWatchlist();
+  document.addEventListener('scroll', topbarSoon, { capture: true, passive: true });
+  $('#topbar').addEventListener('click', () => {
+    const pg = document.querySelector('.page.on');
+    if (pg) pg.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+  setInterval(paintMarket, 30e3);
   window.addEventListener('popstate', e => { if (e.state && e.state.tab) goTab(e.state.tab, null, true); });
   goTab(openTrades().length || SETUPS.length ? 'active' : 'chart');
   requestAnimationFrame(() => { $('#tabInd').dataset.ready = '1'; });

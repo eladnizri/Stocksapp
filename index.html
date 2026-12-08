@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=607c4bee90">
+<link rel="stylesheet" href="style.css?v=3e2a2e9baf">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -56,12 +56,15 @@
 <body>
 
 <main class="app">
+  <div class="topbar" id="topbar" aria-hidden="true"><button class="topbar-t" id="topTitle" type="button" tabindex="-1"></button></div>
+  <div class="ptr" id="ptr" aria-hidden="true"></div>
 
   <!-- ================================================ chart ============ -->
   <section class="page on" id="p-chart" aria-labelledby="h-chart">
     <div id="chartHome">
       <header class="top">
-        <h1 id="h-chart" class="vh">גרף</h1>
+        <h1 id="h-chart">רשימת מעקב</h1>
+        <div class="top-sub mkt" id="mktLine"></div>
         <form class="search" onsubmit="submitSearch(event)" role="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input id="q" type="search" placeholder="סימבול, למשל NVDA" autocomplete="off"
@@ -71,7 +74,8 @@
         </form>
         <div class="chips" id="recent"></div>
       </header>
-      <div id="watchlistCards"></div>
+      <div class="wl" id="watchlistCards" role="list" aria-label="רשימת מעקב"></div>
+      <p class="wl-foot" id="wlFoot"></p>
       <div id="chartEmpty" class="empty">
         <div class="empty-art" aria-hidden="true">
           <svg viewBox="0 0 120 60"><path d="M4 50 L22 34 L36 40 L56 18 L72 28 L92 10 L116 22"/></svg>
@@ -216,6 +220,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=8d5140287f"></script>
+<script src="app.js?v=32a4b3decf"></script>
 </body>
 </html>
