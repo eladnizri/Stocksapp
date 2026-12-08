@@ -555,7 +555,21 @@ function touchRecent(sym) {
 function renderRecent() {
   const syms = Object.keys(RECENT).sort((a, b) => RECENT[b] - RECENT[a]).slice(0, 8);
   $('#recent').innerHTML = syms.map(s =>
-    `<button class="chip${s === CUR.sym ? ' on' : ''}" onclick="openSymbol('${s}')">${s}</button>`).join('');
+    `<button class="chip${s === CUR.sym ? ' on' : ''}" onclick="openSymbol('${s}')">${s}</button>`).join('') +
+    (syms.length > 1 ? '<button class="chip clear" onclick="clearRecent(this)">נקה</button>' : '');
+}
+
+function setRecent(next) {
+  const before = chartSymbols().join();
+  RECENT = next;
+  store.set(K.recent, RECENT);
+  if (chartSymbols().join() !== before) queueSync();   // the server stops building them
+  renderRecent();
+}
+function clearRecent(btn) {
+  if (!confirmTap(btn, 'לנקות?')) return;
+  const keep = CUR.sym && RECENT[CUR.sym];
+  setRecent(keep ? { [CUR.sym]: keep } : {});
 }
 
 async function openSymbol(raw, opts = {}) {
@@ -601,6 +615,9 @@ function waitForCandles(sym, n) {
     return;
   }
   if (n > 40) {
+    const rest = Object.assign({}, RECENT);
+    delete rest[sym];
+    setRecent(rest);
     showMsg(`<div><b>לא נמצאו נתונים ל-${sym}</b>ייתכן שהסימבול לא קיים, או שהשרת עוד לא רץ.` +
             `<br><button class="btn sm" onclick="openSymbol('${sym}')">נסה שוב</button></div>`);
     return;
@@ -740,8 +757,24 @@ function renderPills(list) {
     el.innerHTML = '<span class="grip" aria-hidden="true">⋮⋮</span><span class="lab"></span>' +
       (p.del ? '<button class="x" aria-label="מחק">✕</button>' : '');
     el.querySelector('.lab').textContent = pillText(p);
-    if (p.del) el.querySelector('.x').addEventListener('click', e => { e.stopPropagation(); deletePill(p); });
-    if (p.drag) bindDrag(el, p);
+    if (p.del) el.querySelector('.x').addEventListener('click', e => {
+      e.stopPropagation();
+      if (confirmTap(e.currentTarget, 'מחק')) deletePill(p);
+    });
+    if (p.drag) {
+      bindDrag(el, p);
+      // Keyboard and screen readers: arrows move the line one tick.
+      el.tabIndex = 0;
+      el.setAttribute('role', 'slider');
+      el.setAttribute('aria-valuetext', pillText(p));
+      el.addEventListener('keydown', e => {
+        const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        movePill(p, p.p + d * tickSize(p.p));
+      });
+      el.addEventListener('keyup', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') commitPill(p); });
+    }
     box.appendChild(el);
     p.el = el;
     return p;
@@ -753,12 +786,21 @@ function layoutPills() {
   const C = CUR.C;
   if (!C || $('#chartBox').hidden) return;
   const h = C.chart.paneSize().height;
-  CUR.pills.forEach(p => {
-    const y = C.candles.priceToCoordinate(p.p);
-    const show = y != null && y > 8 && y < h - 8;
-    p.el.style.display = show ? '' : 'none';
-    if (show) p.el.style.top = y + 'px';
-  });
+  const placed = [];
+  CUR.pills.map(p => ({ p, y: C.candles.priceToCoordinate(p.p) }))
+    .sort((a, b) => a.y - b.y)
+    .forEach(({ p, y }) => {
+      const show = y != null && y > 8 && y < h - 8;
+      p.el.style.display = show ? '' : 'none';
+      if (!show) return;
+      p.el.style.top = y + 'px';
+      // Close prices would stack pills on top of each other; set them side by side.
+      let x = 6;
+      placed.filter(q => Math.abs(q.y - y) < 32).sort((a, b) => a.x - b.x)
+        .forEach(q => { if (q.x < x + 1 && q.x + q.w + 6 > x) x = q.x + q.w + 6; });
+      p.el.style.left = x + 'px';
+      placed.push({ y, x, w: p.el.offsetWidth });
+    });
 }
 
 function bindDrag(el, p) {
@@ -806,6 +848,7 @@ function movePill(p, price) {
   p.p = r2(Math.max(0.01, price));
   p.line.applyOptions({ price: p.p });
   p.el.querySelector('.lab').textContent = pillText(p);
+  p.el.setAttribute('aria-valuetext', pillText(p));
   layoutPills();
 }
 
@@ -959,7 +1002,21 @@ function tagOptions() {
   return [...seen].sort().map(t => `<option value="${esc(t)}">`).join('');
 }
 
+/* The chart's main action sits in a bar that stays above the tab bar, so it
+   is never below the fold on a phone. */
+function paintCta() {
+  const bar = $('#ctaBar'), sym = CUR.sym;
+  if (!sym || !CANDLES[sym]) bar.innerHTML = '';
+  else if (CUR.mode === 'setup' && CUR.S) {
+    bar.innerHTML = `<div class="btns"><button class="btn" onclick="saveSetup(this)">שמור סטאפ</button>
+      <button class="btn text" onclick="cancelSetup()">בטל</button></div>`;
+  } else if (!openTrades().some(x => x.s === sym) && !SETUPS.some(x => x.s === sym)) {
+    bar.innerHTML = `<button class="btn" onclick="startSetup()">סטאפ חדש על ${sym}</button>`;
+  } else bar.innerHTML = '';
+}
+
 function renderSetupPanel() {
+  paintCta();
   const box = $('#setupPanel');
   const sym = CUR.sym;
   if (!sym) { box.innerHTML = ''; return; }
@@ -971,12 +1028,14 @@ function renderSetupPanel() {
       <div id="setupNums"></div>
       <div class="frow">
         <label class="fld"><span>כמות מניות</span>
-          <input id="su-qty" inputmode="numeric" value="${S.qty || ''}" placeholder="${riskCfg().acct ? '' : 'הגדר תיק בהגדרות'}"
+          <input id="su-qty" inputmode="numeric" value="${S.qty || ''}"
                  oninput="CUR.S.qtyTouched = this.value !== ''; CUR.S.qty = parseInt(this.value) || null; paintSetupNums(true)"></label>
         <label class="fld"><span>סוג סטאפ</span>
           <input id="su-tag" list="tagList" value="${esc(S.tag)}" placeholder="פריצה" autocomplete="off"
                  oninput="CUR.S.tag = this.value"></label>
       </div>
+      ${riskCfg().acct ? '' : `<p class="hint">כדי שהכמות תחושב לבד לפי הסיכון,
+        <button class="lnk" onclick="goTab('settings', 's-acct')">הגדר גודל תיק</button>.</p>`}
       <datalist id="tagList">${tagOptions()}</datalist>
       <div class="frow">
         <label class="fld"><span>הערה</span>
@@ -985,11 +1044,7 @@ function renderSetupPanel() {
       </div>
       <label class="check"><input type="checkbox" id="su-alert" ${S.alert ? 'checked' : ''}
              onchange="CUR.S.alert = this.checked"> התראה ב-ntfy כשהמחיר מגיע לכניסה</label>
-      <div class="btns">
-        <button class="btn" onclick="saveSetup(this)">שמור סטאפ</button>
-        <button class="btn ghost" onclick="enterNow(this)">נכנסתי עכשיו</button>
-      </div>
-      <div class="btns"><button class="btn text" onclick="cancelSetup()">בטל</button></div>
+      <div class="btns"><button class="btn ghost" onclick="enterNow(this)">כבר נכנסתי, פתח עסקה</button></div>
     </section>`;
     paintSetupNums();
     return;
@@ -1016,10 +1071,7 @@ function renderSetupPanel() {
       </div>
     </section>`;
   } else {
-    box.innerHTML = CANDLES[sym]
-      ? `<button class="btn" onclick="startSetup()">סטאפ חדש על ${sym}</button>
-         <p class="hint" style="text-align:center">הכניסה, הסטופ והיעד מוצעים מהמבנה ומה-ATR, ואתה גורר אותם.</p>`
-      : '';
+    box.innerHTML = '';
   }
 }
 
@@ -1212,13 +1264,15 @@ function tradePanel(t, kind) {
       <div class="frow">
         <label class="fld"><span>כמות</span><input id="pq${t.id}" inputmode="numeric" value="${Math.floor(left / 2)}"></label>
         <label class="fld"><span>מחיר</span><input id="pp${t.id}" inputmode="decimal" value="${px}"></label>
-      </div><div class="fld-err" id="pe${t.id}"></div>
+      </div>
+      <div class="frow">${exitDateField(t)}</div><div class="fld-err" id="pe${t.id}"></div>
       <div class="btns"><button class="btn" onclick="doSell(${t.id}, this)">מכור</button>${cancel}</div></div>`;
   }
   if (kind === 'close') {
     return `<div class="panel"><div class="panel-t">סגירת העסקה${left ? ' · ' + left + ' מניות' : ''}</div>
       <div class="frow">
         <label class="fld"><span>מחיר יציאה</span><input id="pp${t.id}" inputmode="decimal" value="${px}"></label>
+        ${exitDateField(t)}
       </div><div class="fld-err" id="pe${t.id}"></div>
       <div class="btns"><button class="btn" onclick="doClose(${t.id}, this)">סגור עסקה</button>${cancel}</div></div>`;
   }
@@ -1254,6 +1308,16 @@ function closePanel(kind, id) {
 }
 function panelErr(id, msg) { const e = $('#pe' + id); if (e) e.textContent = msg; return false; }
 
+function exitDateField(t) {
+  return `<label class="fld"><span>תאריך</span><input id="pd${t.id}" type="date" value="${isoDay()}"
+    min="${t.opened}" max="${isoDay()}"></label>`;
+}
+function exitDate(t) {
+  const d = $('#pd' + t.id).value;
+  return d && d >= t.opened && d <= isoDay() ? d : null;
+}
+const lastExit = t => t.exits.reduce((m, x) => (x.d > m ? x.d : m), t.opened);
+
 function doSell(id, btn) {
   if (busy(btn)) return;
   const t = findTrade(id);
@@ -1262,8 +1326,10 @@ function doSell(id, btn) {
   if (!(q > 0)) return panelErr(id, 'צריך כמות גדולה מאפס');
   if (q > left) return panelErr(id, 'יש רק ' + left + ' מניות פתוחות');
   if (!(p > 0)) return panelErr(id, 'צריך מחיר');
-  t.exits.push({ d: isoDay(), p, q });
-  if (openQty(t) <= 0) { t.status = 'closed'; t.closed = isoDay(); }
+  const d = exitDate(t);
+  if (!d) return panelErr(id, 'התאריך צריך להיות בין ' + heDate(t.opened) + ' להיום');
+  t.exits.push({ d, p, q });
+  if (openQty(t) <= 0) { t.status = 'closed'; t.closed = lastExit(t); }
   delete PANEL['t' + id];
   saveTrades();
   snapClosed(t.s);
@@ -1277,9 +1343,11 @@ function doClose(id, btn) {
   const t = findTrade(id);
   const p = num($('#pp' + id));
   if (!(p > 0)) return panelErr(id, 'צריך מחיר יציאה');
-  t.exits.push({ d: isoDay(), p, q: openQty(t) });
+  const d = exitDate(t);
+  if (!d) return panelErr(id, 'התאריך צריך להיות בין ' + heDate(t.opened) + ' להיום');
+  t.exits.push({ d, p, q: openQty(t) });
   t.status = 'closed';
-  t.closed = isoDay();
+  t.closed = lastExit(t);
   delete PANEL['t' + id];
   saveTrades();
   snapClosed(t.s);
@@ -1418,7 +1486,7 @@ function paintActiveLive() {
 
   const c = riskCfg();
   $('#kpis').innerHTML = `
-    <div class="kpi"><div class="kpi-k">עסקאות פתוחות</div><div class="kpi-v">${open.length}</div></div>
+    <div class="kpi"><div class="kpi-k">עסקאות</div><div class="kpi-v">${open.length}</div></div>
     <div class="kpi"><div class="kpi-k">רווח פתוח</div><div class="kpi-v ${cls(pnl)}">${hasPnl ? signed(Math.round(pnl)).replace('.00', '') : '—'}</div></div>
     <div class="kpi"><div class="kpi-k">בסיכון${c.acct && risk ? ' · ' + fmt(risk / c.acct * 100, 1) + '%' : ''}</div>
       <div class="kpi-v ${risk ? 'down' : ''}">${sized ? (risk ? '−' + usd(Math.round(risk)).replace('.00', '') : 'מוגן') : '—'}</div></div>`;
@@ -1941,9 +2009,13 @@ function disconnectGh() {
 /* ============================================================ navigation */
 let TAB = 'chart';
 
-function goTab(name, focusId) {
+function goTab(name, focusId, fromHistory) {
   const changedTab = TAB !== name;
   TAB = name;
+  // Back returns to the previous tab instead of leaving the app.
+  if (!fromHistory && (changedTab || !history.state)) {
+    history[history.state ? 'pushState' : 'replaceState']({ tab: name }, '');
+  }
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + name));
   document.querySelectorAll('.tab').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === name);
@@ -2019,6 +2091,7 @@ function boot() {
   document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.v)));
   new ResizeObserver(() => requestAnimationFrame(layoutPills)).observe($('#chartWrap'));
   renderRecent();
+  window.addEventListener('popstate', e => { if (e.state && e.state.tab) goTab(e.state.tab, null, true); });
   goTab(openTrades().length || SETUPS.length ? 'active' : 'chart');
   paintSync();
   loadTickers(true);
