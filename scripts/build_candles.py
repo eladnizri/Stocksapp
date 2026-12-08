@@ -12,14 +12,18 @@ Nasdaq is reachable from a runner but sends no CORS header, so the page can
 never read it directly - fetching here and committing the result is the same
 shape data/tickers.json already uses.
 
-Runs on every alert check. A file is refetched only when it is missing or is
-behind the last completed session, so most runs make no requests at all.
+Runs on every alert check, in two passes so a new chart is not held up:
+  build_candles.py             bars only (seconds), committed right away
+  build_candles.py --earnings  next report dates (a calendar walk), after
+A file is refetched only when it is missing or is behind the last completed
+session, so most runs make no requests at all.
 """
 import datetime as dt
 import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -34,6 +38,7 @@ REFETCH_GAP = 3600         # seconds; a holiday must not refetch every run
 EARNINGS_DAYS = 70         # calendar days ahead to look for a report
 EARNINGS_TTL = 20 * 3600
 DELAY = 0.2
+WORKERS = 5
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
@@ -155,28 +160,30 @@ def fetch_earnings(sess, symbols):
     any number of symbols."""
     wanted, out = set(symbols), {}
     today = dt.date.today()
-    for off in range(EARNINGS_DAYS):
-        day = today + dt.timedelta(days=off)
-        if day.weekday() >= 5:
-            continue
-        rows = []
+    days = [today + dt.timedelta(days=off) for off in range(EARNINGS_DAYS)]
+    days = [d for d in days if d.weekday() < 5]
+
+    def rows_for(day):
         try:
             r = sess.get("https://api.nasdaq.com/api/calendar/earnings"
                          f"?date={day.isoformat()}", timeout=20)
             if r.status_code == 200:
-                rows = (r.json().get("data") or {}).get("rows") or []
+                return (r.json().get("data") or {}).get("rows") or []
         except Exception:
             pass
-        for row in rows:
-            s = str(row.get("symbol", "")).upper().replace(".", "-")
-            if s in wanted and s not in out:
-                when = row.get("time") or ""
-                out[s] = {"d": day.isoformat(),
-                          "t": "pre" if "pre" in when
-                          else "post" if "after" in when else None}
-        if wanted <= set(out):
-            break
-        time.sleep(DELAY)
+        return []
+
+    # Each day is one slow request (~2s); a few at a time, in date order, so
+    # the soonest report wins and a symbol with none does not take minutes.
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for day, rows in zip(days, pool.map(rows_for, days)):
+            for row in rows:
+                s = str(row.get("symbol", "")).upper().replace(".", "-")
+                if s in wanted and s not in out:
+                    when = row.get("time") or ""
+                    out[s] = {"d": day.isoformat(),
+                              "t": "pre" if "pre" in when
+                              else "post" if "after" in when else None}
     return out
 
 
@@ -188,7 +195,7 @@ def load(path):
         return None
 
 
-def main():
+def main(earnings=False):
     os.makedirs(OUT, exist_ok=True)
     syms = wanted_symbols()
     log(f"{len(syms)} charted symbol(s): {', '.join(syms) or '-'}")
@@ -206,7 +213,7 @@ def main():
         fetched = parse_iso(cur.get("fetched") or "")
         stale = (not cur.get("bars") or (last or "") < target) and \
             (not fetched or (now - fetched).total_seconds() > REFETCH_GAP)
-        if stale:
+        if stale and not earnings:
             bars = fetch_bars(sess, s)
             if bars:
                 cur["bars"] = bars
@@ -216,7 +223,7 @@ def main():
                 log(f"    {s}: no history")
             time.sleep(DELAY)
         checked = parse_iso(cur.get("erChecked") or "")
-        if cur.get("bars") and (
+        if earnings and cur.get("bars") and (
                 not checked or (now - checked).total_seconds() > EARNINGS_TTL):
             need_er.append(s)
         files[s] = cur
@@ -241,6 +248,8 @@ def main():
             with open(path, "w") as fh:
                 fh.write(text)
 
+    if earnings:
+        return 0
     # Files for symbols the app no longer asks for. Closed trades keep their
     # own copy of the bars they need, so nothing is lost.
     for name in os.listdir(OUT):
@@ -251,4 +260,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(earnings="--earnings" in sys.argv))

@@ -252,8 +252,13 @@ function loadCandles(sym, force) {
   const c = CANDLES[sym];
   if (c && !force && Date.now() - c.at < 10 * 60e3) return Promise.resolve(c);
   if (CANDLE_REQ[sym]) return CANDLE_REQ[sym];
-  CANDLE_REQ[sym] = fetch('data/candles/' + encodeURIComponent(sym) + '.json?t=' + Date.now(),
-                          { cache: 'no-store' })
+  const path = 'data/candles/' + encodeURIComponent(sym) + '.json';
+  CANDLE_REQ[sym] = fetch(path + '?t=' + Date.now(), { cache: 'no-store' })
+    // A symbol just built is in the repo ~40s before Pages redeploys it.
+    // With a token, read it straight from the repo instead of waiting.
+    .then(r => r.status !== 404 || !ghToken() ? r
+      : fetch(GH_REPO_API + '/contents/' + path + '?t=' + Date.now(), { cache: 'no-store',
+          headers: { ...ghHeaders(ghToken()), Accept: 'application/vnd.github.raw+json' } }))
     .then(r => {
       if (r.status === 404) return null;
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -595,13 +600,14 @@ function waitForCandles(sym, n) {
             `<br><button class="btn sm" onclick="syncNow().then(()=>openSymbol('${sym}'))">נסה שוב</button></div>`);
     return;
   }
-  if (n > 24) {
+  if (n > 40) {
     showMsg(`<div><b>לא נמצאו נתונים ל-${sym}</b>ייתכן שהסימבול לא קיים, או שהשרת עוד לא רץ.` +
             `<br><button class="btn sm" onclick="openSymbol('${sym}')">נסה שוב</button></div>`);
     return;
   }
-  showMsg(`<div><div class="spinner"></div><b>בונה נרות ל-${sym}</b>השרת מכין את הנתונים, זה לוקח דקה-שתיים. ` +
-          `אפשר להמשיך להשתמש באפליקציה בינתיים.</div>`);
+  const secs = n * 8;
+  showMsg(`<div><div class="spinner"></div><b>בונה נרות ל-${sym}</b>השרת מכין את הנתונים, בדרך כלל תוך פחות מדקה` +
+          (secs >= 16 ? ` (עברו ${secs} שניות)` : '') + `. אפשר להמשיך להשתמש באפליקציה בינתיים.</div>`);
   CUR.poll = setTimeout(async () => {
     if (CUR.sym !== sym) return;
     let c = null;
@@ -611,7 +617,7 @@ function waitForCandles(sym, n) {
     hideMsg();
     drawMain(true);
     toast('הגרף של ' + sym + ' מוכן');
-  }, 15000);
+  }, 8000);
 }
 
 function showMsg(html) { const m = $('#chartMsg'); m.innerHTML = html; m.hidden = false; }

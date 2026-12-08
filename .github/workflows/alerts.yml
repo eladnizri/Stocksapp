@@ -82,27 +82,21 @@ jobs:
       - name: Install requests
         run: pip install --quiet requests
 
-      # Runs BEFORE the alert check on purpose: it prices every watched
-      # symbol once, and check_alerts.py then reads those numbers instead of
-      # asking Nasdaq again. Half the requests, and the price an alert fires
-      # on is identical to the one the app displays.
-      # Rides along with the alert check rather than getting a schedule of its
-      # own: this job already has to run on time for alerts to work at all, and
-      # a second cron would be a second thing that can silently stop firing.
-      # Skipped for --probe, which is only meant to test one symbol and stop.
-      - name: Refresh watched prices
-        if: ${{ !inputs.probe }}
-        continue-on-error: true
-        run: python scripts/build_tickers.py
-
-      # Daily candles for whatever the app charts. Most runs fetch nothing:
-      # a file is refetched only once it is behind the last session. A
-      # symbol opened for the first time is pushed to alerts.json, which
-      # triggers this workflow, so its chart appears within a minute or two.
+      # First, so a symbol just opened in the app is committed within seconds
+      # of the run starting. Bars only; earnings dates come last, below.
       - name: Refresh candles
         if: ${{ !inputs.probe }}
         continue-on-error: true
         run: python scripts/build_candles.py
+
+      # Runs BEFORE the alert check on purpose: it prices every watched
+      # symbol once, and check_alerts.py then reads those numbers instead of
+      # asking Nasdaq again. Half the requests, and the price an alert fires
+      # on is identical to the one the app displays.
+      - name: Refresh watched prices
+        if: ${{ !inputs.probe }}
+        continue-on-error: true
+        run: python scripts/build_tickers.py
 
       - name: Check alerts
         id: check
@@ -117,24 +111,15 @@ jobs:
             ${{ inputs.probe && format('--probe {0}', inputs.probe) || '' }} \
             ${{ inputs.dry_run && '--dry-run' || '' }}
 
-      - name: Commit prices and fired state
+      - name: Commit prices, candles and fired state
         if: ${{ !inputs.dry_run }}
+        run: scripts/push_data.sh "Update prices"
+
+      # Last, because it is the slow part (a walk over the earnings calendar,
+      # at most once a day per symbol) and nothing above needs it.
+      - name: Earnings dates
+        if: ${{ !inputs.probe && !inputs.dry_run }}
+        continue-on-error: true
         run: |
-          git config user.name  'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/alert_state.json data/tickers.json data/candles
-          if git diff --staged --quiet; then
-            echo "nothing to commit"
-            exit 0
-          fi
-          # [skip ci] keeps this off the stamp workflow's back.
-          git commit -m "Update prices [skip ci]"
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              echo "pushed on attempt $attempt"
-              exit 0
-            fi
-            git pull --rebase origin main || exit 1
-          done
-          echo "could not push after 3 attempts"
-          exit 1
+          python scripts/build_candles.py --earnings
+          scripts/push_data.sh "Update earnings dates"
