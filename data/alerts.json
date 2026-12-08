@@ -1,5 +1,12 @@
 {
- "alerts": [],
+ "alerts": [
+  {
+   "s": "RBLX",
+   "d": "below",
+   "p": 62.37,
+   "m": "כניסה לסטאפ"
+  }
+ ],
  "positions": [],
  "charts": [
   "GOOG",
