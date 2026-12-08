@@ -129,9 +129,18 @@ button { cursor: pointer; }
 .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
 [hidden] { display: none !important; }
 
+/* Standalone (Add to Home Screen) iOS apps sometimes resolve
+   safe-area-inset-bottom to 0 even though the home-indicator gesture
+   bar still reserves real space, leaving an uncolored gap below the
+   tab bar. Force a minimum reserve only in that display mode. */
+:root { --safe-b: env(safe-area-inset-bottom); }
+@media (display-mode: standalone) {
+  :root { --safe-b: max(env(safe-area-inset-bottom), 24px); }
+}
+
 .app {
   position: fixed; inset: 0;
-  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
+  bottom: calc(var(--tab-h) + var(--safe-b));
   max-width: 640px; margin: 0 auto;
   overflow: hidden;
 }
@@ -534,8 +543,8 @@ button { cursor: pointer; }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   display: flex; justify-content: space-around;
-  height: calc(var(--tab-h) + env(safe-area-inset-bottom));
-  padding: 8px 8px env(safe-area-inset-bottom);
+  height: calc(var(--tab-h) + var(--safe-b));
+  padding: 8px 8px var(--safe-b);
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
@@ -557,7 +566,7 @@ button { cursor: pointer; }
 /* ---------------------------------------------------------------- toast & modal */
 .toast {
   position: fixed; left: 50%; z-index: 40;
-  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 16px);
+  bottom: calc(var(--tab-h) + var(--safe-b) + 16px);
   transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
   background: var(--ink); color: var(--bg);
   padding: 12px 16px; border-radius: 14px; font-weight: 600; font-size: .9375rem;
@@ -569,7 +578,7 @@ button { cursor: pointer; }
 .modal-update {
   position: fixed; inset: 0; z-index: 50; display: grid; place-items: end center;
   background: rgba(0, 0, 0, .45); padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  padding-bottom: calc(16px + var(--safe-b));
 }
 .update-card {
   width: 100%; max-width: 420px; background: var(--surface); border-radius: 22px;
