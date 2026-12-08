@@ -9,16 +9,18 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="סווינגים">
-<meta name="theme-color" content="#0b141a" id="themeColor">
+<meta name="theme-color" content="#121f27" id="themeColor">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=abe0472097">
+<link rel="stylesheet" href="style.css?v=c7e97c2d3a">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
     var t = JSON.parse(localStorage.getItem('sw_theme') || '"auto"');
     if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+    document.getElementById('themeColor').content =
+      getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
   } catch (e) {}
 </script>
 </head>
@@ -184,6 +186,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=8eeaf41546"></script>
+<script src="app.js?v=a9572fe6ba"></script>
 </body>
 </html>

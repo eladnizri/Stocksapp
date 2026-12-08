@@ -1939,7 +1939,7 @@ function applyTheme() {
   const v = store.get(K.theme, 'auto');
   if (v === 'dark' || v === 'light') document.documentElement.dataset.theme = v;
   else delete document.documentElement.dataset.theme;
-  $('#themeColor').setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+  $('#themeColor').setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--surface').trim());
   // Charts take their colours at creation, so they are rebuilt.
   if (CUR.C) {
     CUR.C.chart.remove();
