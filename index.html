@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17b9cfa280">
+<link rel="stylesheet" href="style.css?v=607c4bee90">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -22,8 +22,9 @@
     document.getElementById('themeColor').content =
       getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
   } catch (e) {}
-  // Home-screen iOS can size the viewport shorter than the screen it draws on;
-  // measure the shortfall so bottom-anchored bars reach the real bottom edge.
+  // Home-screen iOS can make the web view shorter than the screen, leaving a
+  // native strip below it that already holds the home indicator. Measure it
+  // and drop the tab bar's own bottom inset by that much.
   (function () {
     function fit() {
       var gap = 0;
@@ -40,7 +41,9 @@
         gap = Math.round(full - vh);
         if (gap < 0 || gap > 100) gap = 0;
       }
-      document.documentElement.style.setProperty('--vp-gap', gap + 'px');
+      var s = document.documentElement.style;
+      if (gap) s.setProperty('--safe-b', 'max(0px, env(safe-area-inset-bottom) - ' + gap + 'px)');
+      else s.removeProperty('--safe-b');
     }
     fit();
     addEventListener('resize', fit);
