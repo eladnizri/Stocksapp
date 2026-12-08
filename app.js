@@ -2122,20 +2122,40 @@ function disconnectGh() {
 
 /* ============================================================ navigation */
 let TAB = 'chart';
+const TAB_ORDER = ['chart', 'active', 'review', 'settings'];
+
+function moveTabInd(name) {
+  const ind = $('#tabInd');
+  const btn = document.querySelector('.tab[data-tab="' + name + '"]');
+  if (!ind || !btn) return;
+  const bar = btn.parentElement.getBoundingClientRect();
+  const b = btn.getBoundingClientRect();
+  const w = Math.min(b.width - 16, 40);
+  ind.style.width = w + 'px';
+  ind.style.transform = 'translateX(' + (b.left - bar.left + (b.width - w) / 2) + 'px)';
+}
 
 function goTab(name, focusId, fromHistory) {
   const changedTab = TAB !== name;
+  const prevIdx = TAB_ORDER.indexOf(TAB);
+  const dir = TAB_ORDER.indexOf(name) > prevIdx ? 'slide-fwd' : 'slide-back';
   TAB = name;
   // Back returns to the previous tab instead of leaving the app.
   if (!fromHistory && (changedTab || !history.state)) {
     history[history.state ? 'pushState' : 'replaceState']({ tab: name }, '');
   }
-  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + name));
+  document.querySelectorAll('.page').forEach(p => {
+    const on = p.id === 'p-' + name;
+    p.classList.toggle('on', on);
+    p.classList.remove('slide-fwd', 'slide-back');
+    if (on && changedTab) p.classList.add(dir);
+  });
   if (!focusId && changedTab) { const pg = document.getElementById('p-' + name); if (pg) pg.scrollTop = 0; }
   document.querySelectorAll('.tab').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === name);
     if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  moveTabInd(name);
   if (name === 'active') renderActive();
   if (name === 'review') renderReview();
   if (name === 'settings') renderSettings();
@@ -2209,6 +2229,8 @@ function boot() {
   renderWatchlist();
   window.addEventListener('popstate', e => { if (e.state && e.state.tab) goTab(e.state.tab, null, true); });
   goTab(openTrades().length || SETUPS.length ? 'active' : 'chart');
+  requestAnimationFrame(() => { $('#tabInd').dataset.ready = '1'; });
+  window.addEventListener('resize', () => moveTabInd(TAB));
   paintSync();
   loadTickers(true);
   loadFinnhub();
