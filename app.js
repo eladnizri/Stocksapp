@@ -46,7 +46,8 @@ var LS = {
   api: 'sa_api',
   /* Set once the walkthrough has been seen, so it opens itself exactly once,
      on a fresh install. */
-  guide: 'sa_guide'
+  guide: 'sa_guide',
+  setups: 'sa_setups'
 };
 
 var store = {
@@ -419,6 +420,7 @@ function closeSheet() {
   sh.style.transform = '';
   document.body.style.overflow = '';
   CUR = null;
+  SETUP_OPEN = false;
   if (sheetTimer) clearTimeout(sheetTimer);
   // Kept in step with the .modal-sheet transition duration in the stylesheet.
   sheetTimer = setTimeout(function () {
@@ -623,6 +625,19 @@ function renderSymbolCard(sym, row, quote) {
   html += renderLevels(t, price);
   html += renderSwingStats(t);
   html += renderAlertBox(sym, price);
+
+  var existingSetup = null;
+  waitingSetups().forEach(function (s) { if (s.s === sym) existingSetup = s; });
+
+  if (SETUP_OPEN) {
+    html += setupFormHtml(sym);
+  } else if (existingSetup) {
+    html += '<div class="card"><div class="card-h"><span>סטאפ בהמתנה</span></div>' +
+      setupCardHtml(existingSetup) + '</div>';
+  } else if (!pos) {
+    html += '<div class="card" style="text-align:center;padding:14px">' +
+      '<button class="btn ghost" onclick="openSetupForm()">הכן סטאפ</button></div>';
+  }
 
   if (!row) {
     html += '<div class="card"><div class="msg">אין רמות שמורות ל־' + esc(sym) +
@@ -974,13 +989,14 @@ function renderAlerts() {
     /* An alert belonging to a trade is that trade's stop or target. Deleting
        it here used to remove the protection silently and nothing put it back,
        so it is shown as owned and is removed by closing the trade instead. */
-    var owned = !!a.tid;
-    var kind = a.kind === 'stop' ? 'סטופ' : a.kind === 'target' ? 'יעד' : '';
+    var owned = !!(a.tid || a.sid);
+    var kind = a.kind === 'stop' ? 'סטופ' : a.kind === 'target' ? 'יעד'
+      : a.kind === 'setup' ? 'כניסת סטאפ' : '';
     return '<div class="alert ' + (hit ? 'on' : '') + '">' +
       '<div class="a-main">' +
         '<div class="a-top">' +
           '<span class="sym">' + esc(a.s) + '</span>' +
-          (owned ? '<span class="badge own">' + kind + ' סווינג</span>' : '') +
+          (owned ? '<span class="badge own">' + (a.sid ? kind : kind + ' סווינג') + '</span>' : '') +
           (hit ? '<span class="badge">הופעלה</span>' : '') +
           '<span class="pr">' + (now == null ? '…' : money(now)) + '</span>' +
         '</div>' +
@@ -1112,6 +1128,12 @@ function openTrades() {
   return trades().filter(function (t) { return t.status !== 'closed'; });
 }
 
+function setups() { return store.get(LS.setups, []); }
+function setSetups(v) { store.set(LS.setups, v); }
+function waitingSetups() {
+  return setups().filter(function (s) { return s.status === 'waiting'; });
+}
+
 function riskCfg() {
   return store.get(LS.risk, { acct: null, pct: 1 });
 }
@@ -1160,6 +1182,7 @@ function paintTagList() {
   if (!el) return;
   var seen = {};
   trades().forEach(function (t) { if (t.tag) seen[t.tag] = 1; });
+  setups().forEach(function (s) { if (s.tag) seen[s.tag] = 1; });
   el.innerHTML = Object.keys(seen).sort().map(function (t) {
     return '<option value="' + esc(t) + '">';
   }).join('');
@@ -1354,6 +1377,238 @@ function syncTradeAlerts() {
   store.set(LS.alerts, manual.concat(made));
   renderAlerts();
   queueSync();
+}
+
+/* ------------------------------------------------- setups ----------------- */
+
+var SETUP_OPEN = false;
+
+function setupFormHtml(sym) {
+  var row = SNAP_BY_SYM[sym] || null;
+  var t = (row && row.t) || {};
+  var price = (LIVE.q && LIVE.q.price != null) ? LIVE.q.price
+    : (ALERT_PRICES[sym] != null ? ALERT_PRICES[sym] : t.price);
+  var sug = price ? suggestLevels(sym, price) : null;
+
+  var stop = sug ? sug.stop.toFixed(2) : '';
+  var target = sug ? sug.target.toFixed(2) : '';
+  var qty = '';
+  if (sug && price) {
+    var c = riskCfg();
+    if (c.acct && c.pct) {
+      var perShare = price - sug.stop;
+      if (perShare > 0) {
+        var q = Math.floor((c.acct * c.pct / 100) / perShare);
+        if (q > 0) qty = String(q);
+      }
+    }
+  }
+
+  var guard = price ? tradeGuard(sym, price, sug ? sug.stop : NaN, sug ? sug.target : NaN) : [];
+
+  return '<div class="card" id="setupForm">' +
+    '<div class="card-h"><span>סטאפ חדש · ' + esc(sym) + '</span>' +
+      (sug ? '<span class="sub">ATR ' + money(sug.atr) + '</span>' : '') + '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>כניסה</span><input id="su-entry" inputmode="decimal" value="' +
+        (price ? price.toFixed(2) : '') + '" oninput="paintSetupGuard(\'' + esc(sym) + '\')"></label>' +
+      '<label class="fld"><span>סטופ</span><input id="su-stop" inputmode="decimal" value="' + stop +
+        '" oninput="paintSetupGuard(\'' + esc(sym) + '\')"></label>' +
+    '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>יעד</span><input id="su-target" inputmode="decimal" value="' + target +
+        '" oninput="paintSetupGuard(\'' + esc(sym) + '\')"></label>' +
+      '<label class="fld"><span>כמות</span><input id="su-qty" inputmode="decimal" value="' + qty + '"></label>' +
+    '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>סוג סטאפ</span><input id="su-tag" placeholder="פריצה" autocomplete="off" list="setupTags"></label>' +
+    '</div>' +
+    '<div class="frow">' +
+      '<label class="fld"><span>הערה</span><input id="su-note" placeholder="סיבה קצרה" autocomplete="off"></label>' +
+    '</div>' +
+    '<div id="su-guard">' + guardHtml(guard) + '</div>' +
+    '<label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:.85rem;color:var(--ink-2)">' +
+      '<input type="checkbox" id="su-alert" checked> צור התראת כניסה' +
+    '</label>' +
+    '<div class="frow" style="margin-top:2px">' +
+      '<button class="btn" onclick="saveSetup(\'' + esc(sym) + '\',this)">שמור סטאפ</button>' +
+      '<button class="btn ghost" style="max-width:86px" onclick="cancelSetup()">בטל</button>' +
+    '</div></div>';
+}
+
+function paintSetupGuard(sym) {
+  var el = $('#su-guard');
+  if (!el) return;
+  var g = tradeGuard(sym, parseFloat(($('#su-entry') || {}).value),
+                     parseFloat(($('#su-stop') || {}).value),
+                     parseFloat(($('#su-target') || {}).value));
+  el.innerHTML = guardHtml(g);
+}
+
+function openSetupForm() {
+  SETUP_OPEN = true;
+  renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+}
+
+function cancelSetup() {
+  SETUP_OPEN = false;
+  renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+}
+
+function saveSetup(sym, btn) {
+  if (busy(btn)) return;
+  var entry = parseFloat(($('#su-entry') || {}).value);
+  var stop = parseFloat(($('#su-stop') || {}).value);
+  var target = parseFloat(($('#su-target') || {}).value);
+  var qty = parseFloat(($('#su-qty') || {}).value);
+
+  if (isNaN(entry) || isNaN(stop) || entry <= 0) {
+    toast('צריך מחיר כניסה וסטופ'); return;
+  }
+  if (stop >= entry) { toast('הסטופ חייב להיות מתחת לכניסה'); return; }
+
+  var s = {
+    id: Date.now(),
+    s: sym,
+    entry: entry,
+    stop: stop,
+    target: isNaN(target) ? null : target,
+    qty: isNaN(qty) ? null : qty,
+    tag: ($('#su-tag') || {}).value ? ($('#su-tag').value || '').trim() : '',
+    note: ($('#su-note') || {}).value ? ($('#su-note').value || '').trim() : '',
+    status: 'waiting',
+    alertEnabled: !!(($('#su-alert') || {}).checked),
+    createdAt: new Date().toISOString()
+  };
+
+  var list = setups();
+  list.unshift(s);
+  setSetups(list);
+  syncSetupAlerts();
+  SETUP_OPEN = false;
+  renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+  renderSetups();
+  haptic(12);
+  toast('סטאפ ' + sym + ' נשמר');
+}
+
+function syncSetupAlerts() {
+  var alerts = store.get(LS.alerts, []);
+  var kept = alerts.filter(function (a) { return !a.sid; });
+  var made = [];
+  waitingSetups().forEach(function (s) {
+    if (!s.alertEnabled) return;
+    var cur = ALERT_PRICES[s.s];
+    var dir = (cur != null && s.entry < cur) ? 'below' : 'above';
+    made.push({ s: s.s, d: dir, p: s.entry, t: s.id, sid: s.id, kind: 'setup' });
+  });
+  store.set(LS.alerts, kept.concat(made));
+  renderAlerts();
+  queueSync();
+}
+
+function convertSetup(id) {
+  var list = setups();
+  var s = null;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) s = list[i];
+  if (!s) return;
+
+  var tList = trades();
+  tList.unshift({
+    id: Date.now(),
+    s: s.s,
+    entry: s.entry,
+    stop: s.stop,
+    target: s.target,
+    qty: s.qty,
+    opened: new Date().toISOString().slice(0, 10),
+    status: 'open',
+    tag: s.tag,
+    note: s.note,
+    hi: s.entry
+  });
+  setTrades(tList);
+
+  s.status = 'converted';
+  setSetups(list);
+  syncSetupAlerts();
+  syncTradeAlerts();
+  renderTrades();
+  renderSetups();
+  if (CUR === s.s) renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+  haptic(12);
+  toast('סווינג ' + s.s + ' נפתח מסטאפ');
+}
+
+function dismissSetup(id) {
+  var list = setups();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === id) { list[i].status = 'dismissed'; break; }
+  }
+  setSetups(list);
+  syncSetupAlerts();
+  renderSetups();
+  if (CUR) renderSymbolCard(CUR, SNAP_BY_SYM[CUR] || null, undefined);
+  toast('הסטאפ הוסר');
+}
+
+function deleteSetup(id) {
+  setSetups(setups().filter(function (s) { return s.id !== id; }));
+  syncSetupAlerts();
+  renderSetups();
+  toast('הסטאפ נמחק');
+}
+
+function setupCardHtml(s) {
+  var risk = Math.abs(s.entry - s.stop);
+  var rr = (s.target && risk > 0) ? (s.target - s.entry) / risk : null;
+
+  var lo = s.stop, hi = s.target || (s.entry + risk * TRADE_RR);
+  var entryPos = Math.max(0, Math.min(100, ((s.entry - lo) / (hi - lo)) * 100));
+
+  var riskMoney = (s.qty && risk) ? money(s.qty * risk) : null;
+
+  return '<div class="setup-card">' +
+    '<div class="tr-top">' +
+      '<button class="tr-sym" onclick="openSymbol(\'' + esc(s.s) + '\')">' +
+        esc(s.s) + '</button>' +
+      (s.tag ? '<span class="tr-tag">' + esc(s.tag) + '</span>' : '') +
+      (rr ? '<span class="tr-tag" style="margin-inline-start:auto">R:R ' + num(rr, 1) + ':1</span>' : '') +
+    '</div>' +
+    '<div class="rail">' +
+      '<i class="rail-entry" style="left:' + entryPos + '%"></i>' +
+    '</div>' +
+    '<div class="rail-lb">' +
+      '<span>סטופ ' + money(s.stop) + '</span>' +
+      '<span>כניסה ' + money(s.entry) + '</span>' +
+      '<span>' + (s.target ? 'יעד ' + money(s.target) : 'ללא יעד') + '</span>' +
+    '</div>' +
+    '<div class="setup-meta">' +
+      (s.qty ? s.qty + ' מניות' : '') +
+      (riskMoney ? ' · סיכון ' + riskMoney : '') +
+      (s.alertEnabled ? ' · התראה פעילה' : '') +
+    '</div>' +
+    (s.note ? '<div class="tr-note">' + esc(s.note) + '</div>' : '') +
+    '<div class="frow" style="margin-top:9px">' +
+      '<button class="btn" onclick="convertSetup(' + s.id + ')">פתח סווינג</button>' +
+      '<button class="btn ghost" style="max-width:86px" onclick="dismissSetup(' + s.id + ')">הסר</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderSetups() {
+  var box = $('#setupsList');
+  var cnt = $('#setupCount');
+  if (!box) return;
+  var w = waitingSetups();
+  if (cnt) cnt.textContent = w.length ? w.length + '' : '';
+  if (!w.length) {
+    box.innerHTML = '<div class="msg">אין סטאפים בהמתנה.<br>פתח כרטיס מניה והכן סטאפ.</div>';
+    applyFold('setups', true);
+    return;
+  }
+  box.innerHTML = w.map(setupCardHtml).join('');
+  applyFold('setups', true);
 }
 
 /* Closing and scaling out, inline on the card.
@@ -1975,6 +2230,7 @@ function renderTrades() {
   if ($('#r-pct') && !$('#r-pct').value && c.pct != null) $('#r-pct').value = c.pct;
 
   paintTrades();
+  renderSetups();
   renderJournal();
   // Open trades need a live price even when the alerts card is not on screen.
   checkAlerts(false);
@@ -2344,6 +2600,7 @@ function alertsSyncJson() {
     // Carried through so the trade an alert belongs to survives a round trip
     // to GitHub and back. The checker reads only s, d and p and ignores these.
     if (a.tid) { o.tid = a.tid; o.kind = a.kind; }
+    if (a.sid) { o.sid = a.sid; o.kind = a.kind; }
     return o;
   });
 
@@ -2598,6 +2855,7 @@ function restoreAlerts() {
       var row = { s: String(a.s).toUpperCase(), d: a.d, p: p, t: Date.now() };
       if (ALERT_LEVELS[a.lvl]) row.lvl = a.lvl;
       if (a.tid) { row.tid = a.tid; row.kind = a.kind; }
+      if (a.sid) { row.sid = a.sid; row.kind = a.kind; }
       clean.push(row);
     }
 

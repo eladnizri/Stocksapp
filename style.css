@@ -571,6 +571,17 @@ a.btn { display: block; text-decoration: none; }
 .jrow .r.down { color: var(--loss); }
 
 
+/* ---- setup cards ---- */
+.setup-card {
+  background: var(--surface-2); border-radius: var(--r-sm);
+  padding: 12px 13px; margin-bottom: 10px;
+}
+.setup-card:last-child { margin-bottom: 0; }
+.setup-meta {
+  font-size: 0.8125rem; color: var(--muted); margin-top: 7px;
+  direction: rtl;
+}
+
 /* ---------------------------------------------------------------- states */
 .msg {
   font-size: 1rem; color: var(--ink-2); line-height: 1.6;

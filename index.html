@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=de71b51da0">
+<link rel="stylesheet" href="style.css?v=8c5ac90246">
 </head>
 <body>
 
@@ -161,6 +161,18 @@
       </div>
 
       <div class="card">
+        <button class="card-h fold-t" data-fold="setups"
+                onclick="toggleFold('setups')">
+          <span>סטאפים בהמתנה</span>
+          <span class="sub" id="setupCount"></span>
+          <i class="chev"></i>
+        </button>
+        <div class="fold" id="fold-setups">
+          <div id="setupsList"><div class="msg">אין סטאפים בהמתנה.<br>פתח כרטיס מניה והכן סטאפ.</div></div>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-h"><span>ניהול סיכון</span>
           <span class="sub" id="riskNote"></span></div>
         <div class="frow">
@@ -221,6 +233,6 @@
   </div>
 </div>
 
-<script src="app.js?v=13345db59d"></script>
+<script src="app.js?v=8b40b05844"></script>
 </body>
 </html>
