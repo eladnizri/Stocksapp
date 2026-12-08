@@ -103,7 +103,7 @@
 
 /* ---------------------------------------------------------------- base */
 * { box-sizing: border-box; }
-html, body { margin: 0; }
+html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg);
   color: var(--ink);
@@ -112,7 +112,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+  overflow: hidden;
 }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -127,11 +127,17 @@ button { cursor: pointer; }
 [hidden] { display: none !important; }
 
 .app {
+  position: fixed; inset: 0;
+  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
   max-width: 640px; margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 8px) 16px
-           calc(var(--tab-h) + env(safe-area-inset-bottom) + 24px);
+  overflow: hidden;
 }
-.page { display: none; }
+.page {
+  display: none;
+  height: 100%; overflow-y: auto;
+  overscroll-behavior-y: none; -webkit-overflow-scrolling: touch;
+  padding: calc(env(safe-area-inset-top) + 8px) 16px 24px;
+}
 .page.on { display: block; animation: rise .22s ease-out; }
 @keyframes rise { from { opacity: 0; } }
 
@@ -560,7 +566,7 @@ button { cursor: pointer; }
 /* The chart's one main action, kept above the tab bar while the chart scrolls. */
 .cta-bar {
   position: sticky; z-index: 5; margin-top: 12px;
-  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 10px);
+  bottom: 10px;
 }
 .cta-bar:empty { display: none; }
 .cta-bar > .btn, .cta-bar .btns .btn:not(.text) { box-shadow: 0 6px 18px rgba(0, 0, 0, .22); }
