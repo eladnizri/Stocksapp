@@ -48,11 +48,8 @@
   }
  ],
  "charts": [
-  "GOOG",
   "NVDA",
-  "QQQ",
   "RBLX",
-  "SNOW",
-  "TRI"
+  "SNOW"
  ]
 }
