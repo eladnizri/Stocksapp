@@ -2064,6 +2064,7 @@ function goTab(name, focusId, fromHistory) {
   if (!fromHistory && (changedTab || !history.state)) {
     history[history.state ? 'pushState' : 'replaceState']({ tab: name }, '');
   }
+  if (!focusId && changedTab) window.scrollTo({ top: 0, behavior: 'instant' });
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + name));
   document.querySelectorAll('.tab').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === name);
@@ -2078,7 +2079,7 @@ function goTab(name, focusId, fromHistory) {
       const el = document.getElementById(focusId);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-  } else if (changedTab) window.scrollTo(0, 0);
+  }
   if (changedTab) haptic(6);
 }
 
