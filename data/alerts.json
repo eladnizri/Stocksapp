@@ -3,11 +3,25 @@
   {
    "s": "RBLX",
    "d": "below",
-   "p": 62.37,
-   "m": "כניסה לסטאפ"
+   "p": 61.02,
+   "m": "סטופ"
+  },
+  {
+   "s": "RBLX",
+   "d": "above",
+   "p": 89.66,
+   "m": "יעד"
   }
  ],
- "positions": [],
+ "positions": [
+  {
+   "s": "RBLX",
+   "entry": 62.37,
+   "qty": 202,
+   "stop": 61.02,
+   "target": 89.66
+  }
+ ],
  "charts": [
   "GOOG",
   "RBLX",
