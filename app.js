@@ -860,7 +860,7 @@ function drawOverlays() {
 
 function pillText(p) {
   if (p.kind === 'user') return '$' + fmt(p.p);
-  if (p.kind === 'alert') return '🔔 $' + fmt(p.p);
+  if (p.kind === 'alert') return '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-.1em;margin-left:4px"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg> $' + fmt(p.p);
   return p.name + ' $' + fmt(p.p);
 }
 
@@ -872,7 +872,7 @@ function renderPills(list) {
     el.className = 'pill ' + p.kind;
     el.innerHTML = '<span class="grip" aria-hidden="true">⋮⋮</span><span class="lab"></span>' +
       (p.del ? '<button class="x" aria-label="מחק">✕</button>' : '');
-    el.querySelector('.lab').textContent = pillText(p);
+    el.querySelector('.lab').innerHTML = pillText(p);
     if (p.del) el.querySelector('.x').addEventListener('click', e => {
       e.stopPropagation();
       if (confirmTap(e.currentTarget, 'מחק')) deletePill(p);
@@ -963,7 +963,7 @@ function movePill(p, price) {
   }
   p.p = r2(Math.max(0.01, price));
   p.line.applyOptions({ price: p.p });
-  p.el.querySelector('.lab').textContent = pillText(p);
+  p.el.querySelector('.lab').innerHTML = pillText(p);
   p.el.setAttribute('aria-valuetext', pillText(p));
   layoutPills();
 }

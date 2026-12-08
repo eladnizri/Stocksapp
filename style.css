@@ -104,6 +104,7 @@
 /* ---------------------------------------------------------------- base */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+html { background: var(--surface); }
 body {
   background: var(--bg);
   color: var(--ink);
