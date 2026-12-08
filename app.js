@@ -2064,8 +2064,8 @@ function goTab(name, focusId, fromHistory) {
   if (!fromHistory && (changedTab || !history.state)) {
     history[history.state ? 'pushState' : 'replaceState']({ tab: name }, '');
   }
-  if (!focusId && changedTab) window.scrollTo({ top: 0, behavior: 'instant' });
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + name));
+  if (!focusId && changedTab) { const pg = document.getElementById('p-' + name); if (pg) pg.scrollTop = 0; }
   document.querySelectorAll('.tab').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === name);
     if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
