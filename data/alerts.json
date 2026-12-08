@@ -75,7 +75,9 @@
       "kind": "target"
     }
   ],
-  "watch": [],
+  "watch": [
+    "NVDA"
+  ],
   "positions": [
     {
       "s": "SNOW",
