@@ -40,6 +40,13 @@
       "kind": "stop"
     },
     {
+      "s": "SNOW",
+      "d": "above",
+      "p": 370,
+      "tid": 1796742228840,
+      "kind": "target"
+    },
+    {
       "s": "RBLX",
       "d": "below",
       "p": 55.69,
@@ -75,7 +82,7 @@
       "entry": 306.9,
       "qty": 0.3095,
       "stop": 280,
-      "target": null
+      "target": 370
     },
     {
       "s": "RBLX",
