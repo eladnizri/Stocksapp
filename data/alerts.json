@@ -23,26 +23,33 @@
    "d": "above",
    "p": 89.66,
    "m": "יעד"
+  },
+  {
+   "s": "QQQ",
+   "d": "below",
+   "p": 649.06,
+   "m": "התראת מחיר"
   }
  ],
  "positions": [
   {
    "s": "SNOW",
    "entry": 306.9,
-   "qty": 1,
+   "qty": 0.3095,
    "stop": 279,
    "target": 372.19
   },
   {
    "s": "RBLX",
    "entry": 62.37,
-   "qty": 1,
+   "qty": 1.525,
    "stop": 61.02,
    "target": 89.66
   }
  ],
  "charts": [
   "GOOG",
+  "QQQ",
   "RBLX",
   "SNOW"
  ]
