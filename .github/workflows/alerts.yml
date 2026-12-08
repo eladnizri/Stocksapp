@@ -95,6 +95,15 @@ jobs:
         continue-on-error: true
         run: python scripts/build_tickers.py
 
+      # Daily candles for whatever the app charts. Most runs fetch nothing:
+      # a file is refetched only once it is behind the last session. A
+      # symbol opened for the first time is pushed to alerts.json, which
+      # triggers this workflow, so its chart appears within a minute or two.
+      - name: Refresh candles
+        if: ${{ !inputs.probe }}
+        continue-on-error: true
+        run: python scripts/build_candles.py
+
       - name: Check alerts
         id: check
         env:
@@ -113,7 +122,7 @@ jobs:
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add data/alert_state.json data/tickers.json
+          git add data/alert_state.json data/tickers.json data/candles
           if git diff --staged --quiet; then
             echo "nothing to commit"
             exit 0

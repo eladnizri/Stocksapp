@@ -2,237 +2,176 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>סווינגים והתראות</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>סווינגים</title>
+<meta name="description" content="בניית סטאפים על הגרף, מעקב אחרי סווינגים פתוחים ותחקור">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="סווינגים">
-<meta name="theme-color" content="#e3f4ec">
+<meta name="theme-color" content="#0b141a" id="themeColor">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8c5ac90246">
+<link rel="stylesheet" href="style.css?v=2066051177">
+<script>
+  // Before first paint, so a forced theme never flashes the other one.
+  try {
+    var t = JSON.parse(localStorage.getItem('sw_theme') || '"auto"');
+    if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
 </head>
 <body>
 
-<div class="app">
-  <div class="pages" id="pages">
-   <div class="track" id="track">
+<main class="app">
 
-    <!-- ============================================ home =============== -->
-    <section class="page on" id="p-home">
-      <div class="head">
+  <!-- ================================================ chart ============ -->
+  <section class="page on" id="p-chart" aria-labelledby="h-chart">
+    <header class="top">
+      <h1 id="h-chart" class="vh">גרף</h1>
+      <form class="search" onsubmit="submitSearch(event)" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="סימבול, למשל NVDA" autocomplete="off"
+               autocapitalize="characters" autocorrect="off" spellcheck="false"
+               enterkeyhint="go" aria-label="סימבול">
+        <button class="btn sm" type="submit">פתח</button>
+      </form>
+      <div class="chips" id="recent"></div>
+    </header>
+
+    <div id="chartEmpty" class="empty">
+      <div class="empty-art" aria-hidden="true">
+        <svg viewBox="0 0 120 60"><path d="M4 50 L22 34 L36 40 L56 18 L72 28 L92 10 L116 22"/></svg>
+      </div>
+      <p class="empty-t">פתח מניה כדי לבנות סטאפ</p>
+      <p class="empty-s">הקלד סימבול למעלה. הגרף נפתח עם ממוצעים, שיאים ושפלים מבניים, ומשם גוררים כניסה, סטופ ויעד.</p>
+    </div>
+
+    <div id="chartBox" hidden>
+      <div class="sym-head">
         <div>
-          <div class="kicker" id="mktState">טוען…</div>
-          <h1 id="greet">בית</h1>
+          <div class="sym-name" id="cSym"></div>
+          <div class="sym-sub" id="cSub"></div>
         </div>
-        <div class="head-btns">
-          <button class="icon-btn" onclick="openSettings()" aria-label="הגדרות">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.6.66 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>סווינגים פתוחים</span>
-          <span class="sub" id="homeTradeCount"></span></div>
-        <div id="homeTrades"><div class="msg">אין סווינגים פתוחים.<br>פתח סווינג חדש בלשונית <b>סווינגים</b>.</div></div>
-      </div>
-    </section>
-
-    <!-- ============================================ watch ============== -->
-    <section class="page" id="p-watch">
-      <div class="head">
-        <div>
-          <div class="kicker">מעקב</div>
-          <h1>התראות</h1>
+        <div class="sym-px">
+          <div class="px" id="cPx"></div>
+          <div class="chg" id="cChg"></div>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-h"><span>רשימת מעקב</span>
-          <span class="sub" id="wlCount"></span></div>
-        <div id="watchlist"><div class="msg">אין מניות במעקב.</div></div>
-        <div class="frow" style="margin-top:12px">
-          <label class="fld" for="w-sym"><span>סימבול</span><input id="w-sym" placeholder="AAPL" autocomplete="off"
-                 autocapitalize="characters"></label>
-          <button class="btn ghost" style="max-width:96px"
-                  onclick="addWatch(null, this)">הוסף</button>
-        </div>
+      <div class="legend" id="cLegend"></div>
+      <div class="chart-wrap" id="chartWrap">
+        <div class="chart" id="chart"></div>
+        <div class="pills" id="pills"></div>
+        <div class="chart-msg" id="chartMsg" hidden></div>
       </div>
-
-      <div class="card">
-        <button class="card-h fold-t" data-fold="alerts"
-                onclick="toggleFold('alerts')">
-          <span>התראות מחיר</span>
-          <span class="sub"><span id="syncStateWatch"></span>
-            <span id="alertCount"></span></span>
-          <i class="chev"></i>
-        </button>
-        <div class="fold" id="fold-alerts">
-          <div><div id="alertsList"><div class="msg">אין התראות.</div></div></div>
+      <div class="toolbar">
+        <div class="seg" id="range" role="group" aria-label="טווח">
+          <button data-n="63">3ח׳</button><button data-n="126">6ח׳</button><button data-n="252">שנה</button>
         </div>
-        <div style="margin-top:13px">
-          <div class="frow">
-            <label class="fld" for="a-sym"><span>סימבול</span><input id="a-sym" placeholder="AAPL" autocomplete="off"
-                   autocapitalize="characters" style="max-width:110px"></label>
-            <label class="fld" for="a-dir"><span>כיוון</span><select id="a-dir">
-              <option value="above">עולה מעל</option>
-              <option value="below">יורד מתחת</option>
-            </select></label>
-          </div>
-          <div class="frow">
-            <!-- A level that moves. "פריצת שיא 52 שבועות" cannot be written
-                 as a fixed price, because the price it means changes every
-                 night - so the alert stores the level and the checker
-                 resolves it on each run. -->
-            <label class="fld" for="a-lvl"><span>לפי</span><select id="a-lvl" onchange="onAlertLevel()">
-              <option value="">מחיר שאקבע</option>
-              <option value="hi52">שיא 52 שבועות</option>
-              <option value="lo52">שפל 52 שבועות</option>
-              <option value="ma50">ממוצע 50</option>
-              <option value="ma150">ממוצע 150</option>
-              <option value="ma200">ממוצע 200</option>
-            </select></label>
-            <label class="fld" for="a-price"><span>מחיר</span><input id="a-price" inputmode="decimal" placeholder="0.00"></label>
-          </div>
-          <div class="fld-err" id="a-note"></div>
-          <button class="btn" onclick="addAlert(this)">הוסף התראה</button>
-        </div>
+        <button class="tool" onclick="addUserLine()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg>קו</button>
+        <button class="tool" onclick="addAlertLine()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>התראה</button>
       </div>
+      <div id="setupPanel"></div>
+    </div>
+  </section>
 
-      <div class="card">
-        <button class="card-h fold-t" data-fold="earn"
-                onclick="toggleFold('earn')">
-          <span>דוחות קרובים</span>
-          <span class="sub">7 ימים</span>
-          <i class="chev"></i>
-        </button>
-        <div class="fold" id="fold-earn">
-          <div id="earnSoon"><div class="msg">טוען…</div></div>
-        </div>
+  <!-- ================================================ active =========== -->
+  <section class="page" id="p-active" aria-labelledby="h-active">
+    <header class="top">
+      <h1 id="h-active">פעילים</h1>
+      <div class="top-sub" id="actStamp"></div>
+    </header>
+    <div class="kpis" id="kpis"></div>
+    <h2 class="sec">עסקאות פתוחות</h2>
+    <div id="tradesList"></div>
+    <h2 class="sec">סטאפים ממתינים</h2>
+    <div id="setupsList"></div>
+    <h2 class="sec">התראות מחיר</h2>
+    <div id="alertsList"></div>
+  </section>
+
+  <!-- ================================================ review =========== -->
+  <section class="page" id="p-review" aria-labelledby="h-review">
+    <header class="top">
+      <h1 id="h-review">תחקור</h1>
+      <div class="top-sub" id="revStamp"></div>
+    </header>
+    <div id="stats"></div>
+    <div id="byTag"></div>
+    <h2 class="sec">עסקאות סגורות</h2>
+    <div id="closedList"></div>
+  </section>
+
+  <!-- ================================================ settings ========= -->
+  <section class="page" id="p-settings" aria-labelledby="h-settings">
+    <header class="top"><h1 id="h-settings">הגדרות</h1></header>
+
+    <div class="card">
+      <h2 class="card-t">ניהול סיכון</h2>
+      <div class="frow">
+        <label class="fld"><span>גודל תיק $</span>
+          <input id="s-acct" inputmode="decimal" placeholder="50000" onchange="saveRisk()"></label>
+        <label class="fld"><span>סיכון לעסקה %</span>
+          <input id="s-pct" inputmode="decimal" placeholder="1" onchange="saveRisk()"></label>
       </div>
+      <p class="hint" id="riskHint"></p>
+    </div>
 
-    </section>
-
-    <!-- ============================================ trades ============= -->
-    <section class="page" id="p-trades">
-      <div class="head">
-        <div>
-          <div class="kicker">סווינגים</div>
-          <h1>הסווינגים שלי</h1>
-        </div>
+    <div class="card">
+      <h2 class="card-t">ערכת צבעים</h2>
+      <div class="seg wide" id="themeSeg" role="group" aria-label="ערכת צבעים">
+        <button data-v="auto">לפי הטלפון</button><button data-v="dark">כהה</button><button data-v="light">בהיר</button>
       </div>
+    </div>
 
-      <div class="card">
-        <div class="card-h"><span>סווינג חדש</span>
-          <span class="sub" id="tSugNote"></span></div>
-        <div class="frow">
-          <label class="fld" for="t-sym"><span>סימבול</span><input id="t-sym" placeholder="AAPL" autocomplete="off"
-                 autocapitalize="characters" oninput="onTradeInput()"></label>
-          <label class="fld" for="t-entry"><span>מחיר כניסה</span><input id="t-entry" inputmode="decimal" placeholder="0.00"
-                 oninput="onTradeInput()"></label>
-        </div>
-        <div class="frow">
-          <label class="fld" for="t-stop"><span>סטופ</span><input id="t-stop" inputmode="decimal" placeholder="0.00"
-                 oninput="touchField(this)" onblur="paintGuard()"></label>
-          <label class="fld" for="t-target"><span>יעד</span><input id="t-target" inputmode="decimal" placeholder="0.00"
-                 oninput="touchField(this)" onblur="paintGuard()"></label>
-        </div>
-        <div class="frow">
-          <label class="fld" for="t-qty"><span>כמות מניות</span><input id="t-qty" inputmode="decimal" placeholder="0"></label>
-          <button class="btn ghost" style="max-width:124px;white-space:nowrap"
-                  onclick="suggestSize()">חשב כמות</button>
-        </div>
-        <div class="frow">
-          <label class="fld" for="t-tag"><span>סוג סטאפ</span><input id="t-tag" placeholder="פריצה" autocomplete="off"
-                 list="setupTags"></label>
-          <datalist id="setupTags"></datalist>
-        </div>
-        <div class="frow">
-          <label class="fld" for="t-note"><span>למה נכנסת</span><input id="t-note" placeholder="סיבה קצרה" autocomplete="off"></label>
-        </div>
-        <div id="t-guard"></div>
-        <div class="frow" style="margin-top:2px">
-          <button class="btn" onclick="addTrade(this)">פתח סווינג</button>
-          <button class="btn ghost" style="max-width:86px"
-                  onclick="resetTradeForm()">נקה</button>
-        </div>
+    <div class="card">
+      <h2 class="card-t">GitHub <span class="badge" id="syncBadge"></span></h2>
+      <div id="ghBox"></div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-t">מחיר חי (רשות)</h2>
+      <p class="hint">בלי מפתח, המחירים מתעדכנים כל 15 דקות מהשרת. עם מפתח Finnhub חינמי, המחיר של העסקאות הפתוחות והמניה שעל המסך מתעדכן כל דקה.</p>
+      <div class="frow">
+        <label class="fld"><span>מפתח Finnhub</span>
+          <input id="s-api" autocomplete="off" spellcheck="false" placeholder="מפתח" onchange="saveApi()"></label>
       </div>
+    </div>
 
-      <div class="card">
-        <button class="card-h fold-t" data-fold="setups"
-                onclick="toggleFold('setups')">
-          <span>סטאפים בהמתנה</span>
-          <span class="sub" id="setupCount"></span>
-          <i class="chev"></i>
-        </button>
-        <div class="fold" id="fold-setups">
-          <div id="setupsList"><div class="msg">אין סטאפים בהמתנה.<br>פתח כרטיס מניה והכן סטאפ.</div></div>
-        </div>
-      </div>
+    <p class="about" id="about"></p>
+  </section>
+</main>
 
-      <div class="card">
-        <div class="card-h"><span>ניהול סיכון</span>
-          <span class="sub" id="riskNote"></span></div>
-        <div class="frow">
-          <label class="fld" for="r-acct"><span>גודל תיק $</span><input id="r-acct" inputmode="decimal" placeholder="50000"
-                 oninput="saveRisk()"></label>
-          <label class="fld" for="r-pct"><span>סיכון לעסקה %</span><input id="r-pct" inputmode="decimal" placeholder="1"
-                 oninput="saveRisk()"></label>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>יומן</span>
-          <span class="sub" id="journalStat"></span></div>
-        <div id="journalList"><div class="msg">אין סווינגים סגורים.</div></div>
-      </div>
-    </section>
-
-   </div>
-  </div>
-
-</div>
-
-<nav class="tabbar" id="tabbar">
-  <i class="tab-pill"></i>
-  <button class="tab on" data-page="home" onclick="goTab('home')">
-    <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
-    <span>בית</span>
-  </button>
-  <button class="tab" data-page="watch" onclick="goTab('watch')">
-    <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
-    <span>מעקב</span>
-  </button>
-  <button class="tab" data-page="trades" onclick="goTab('trades')">
-    <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
-    <span>סווינגים</span>
-  </button>
+<nav class="tabbar" aria-label="ניווט">
+  <button class="tab on" data-tab="chart" onclick="goTab('chart')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15v-4M12 15V8M16 15v-6"/></svg>
+    <span>גרף</span></button>
+  <button class="tab" data-tab="active" onclick="goTab('active')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
+    <span>פעילים</span><i class="dot" id="actDot" hidden></i></button>
+  <button class="tab" data-tab="review" onclick="goTab('review')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M9 12l2 2 4-4"/></svg>
+    <span>תחקור</span></button>
+  <button class="tab" data-tab="settings" onclick="goTab('settings')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+    <span>הגדרות</span></button>
 </nav>
 
-<!-- ============================================== symbol sheet ========== -->
-<div class="modal hidden" id="sheet">
-  <div class="modal-backdrop" onclick="closeSheet()"></div>
-  <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="כרטיס מניה">
-    <div class="sheet-grip"></div>
-    <div id="sheetBody"></div>
-  </div>
-</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<!-- Update prompt. Shown only when a new service worker has installed and
-     is waiting; "עדכן עכשיו" lets it take over and the page reloads. -->
-<div class="modal-update" id="update-modal" hidden role="dialog" aria-modal="true"
-     aria-labelledby="update-h">
-  <div id="update-card">
-    <div class="update-icon">🚀</div>
-    <h2 id="update-h">עדכון זמין</h2>
-    <p>גרסה חדשה של האפליקציה מוכנה.<br>העדכון ייטען מחדש את הדף.</p>
+<div class="modal-update" id="update-modal" hidden role="dialog" aria-modal="true" aria-labelledby="update-h">
+  <div class="update-card">
+    <h2 id="update-h">גרסה חדשה מוכנה</h2>
+    <p>העדכון יטען את האפליקציה מחדש.</p>
     <button class="btn" id="update-btn">עדכן עכשיו</button>
     <button class="btn ghost" id="update-later">אחר כך</button>
   </div>
 </div>
 
-<script src="app.js?v=8b40b05844"></script>
+<script src="vendor/lightweight-charts-4.2.3.js"></script>
+<script src="app.js?v=c090a14364"></script>
 </body>
 </html>

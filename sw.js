@@ -9,8 +9,8 @@
  * receives, and a VERSION bumped on every build is a prompt shown for a
  * deploy that changed nothing.
  */
-const VERSION = "822b6be88f";
-const CACHE = "stocksapp-" + VERSION;
+const VERSION = "6339272910";
+const CACHE = "swings-" + VERSION;
 
 /* Only files that certainly exist. cache.addAll is all-or-nothing: one 404
    fails the install, and a service worker that never installs is invisible -
@@ -20,11 +20,12 @@ const SHELL = [
   "./index.html",
   "./style.css",
   "./app.js",
+  "./vendor/lightweight-charts-4.2.3.js",
 ];
 
 /* Everything is cached under its path alone, with the query string dropped.
  *
- * The app deliberately cache-busts: data/screener.json?t=<now> on every load,
+ * The app deliberately cache-busts: data/candles/*.json?t=<now> on every chart,
  * data/tickers.json?t=<now> on every refresh, and style.css?v=<hash> /
  * app.js?v=<hash> per build. Keyed by full URL, each of those is a new entry
  * forever - the data files alone would add two entries a minute and the cache
