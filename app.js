@@ -13,7 +13,7 @@ const $ = (s, r = document) => r.querySelector(s);
 
 const K = {
   setups: 'sw_setups', trades: 'sw_trades', alerts: 'sw_alerts',
-  lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme',
+  lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme', watchlist: 'sw_watchlist',
   range: 'sw_range', rsi: 'sw_rsi', dirty: 'sw_dirty', synced: 'sw_synced',
   // Carried over from the previous app: the token, the risk settings, the key.
   risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api'
@@ -119,6 +119,7 @@ let TRADES = store.get(K.trades, []);
 let ALERTS = store.get(K.alerts, []);     // manual: {id, s, p, d}
 let LINES = store.get(K.lines, {});       // {SYM: [{id, p}]}
 let RECENT = store.get(K.recent, {});     // {SYM: lastOpened}
+let WATCHLIST = store.get(K.watchlist, []);   // [SYM, ...] persisted watchlist
 
 function saveSetups() { store.set(K.setups, SETUPS); changed(); }
 function saveTrades(quiet) { store.set(K.trades, TRADES); if (!quiet) changed(); }
@@ -605,6 +606,70 @@ function clearRecent(btn) {
   setRecent(keep ? { [CUR.sym]: keep } : {});
 }
 
+function addToWatchlist(sym) {
+  if (WATCHLIST.includes(sym)) return;
+  WATCHLIST = [sym, ...WATCHLIST];
+  store.set(K.watchlist, WATCHLIST);
+}
+
+function removeFromWatchlist(sym) {
+  WATCHLIST = WATCHLIST.filter(s => s !== sym);
+  store.set(K.watchlist, WATCHLIST);
+  if (CUR.sym === sym) backToList();
+  renderWatchlist();
+}
+
+function backToList() {
+  document.getElementById('chartHome').hidden = false;
+  document.getElementById('chartBox').hidden = true;
+  renderWatchlist();
+}
+
+function showWlDelete(card, sym) {
+  if (card.querySelector('.wl-del')) return;
+  haptic(10);
+  const row = document.createElement('div');
+  row.className = 'wl-del';
+  row.innerHTML = `<button class="btn danger sm" onclick="event.stopPropagation();removeFromWatchlist('${esc(sym)}')">הסר מהרשימה</button><button class="btn ghost sm" onclick="event.stopPropagation();renderWatchlist()">ביטול</button>`;
+  card.appendChild(row);
+}
+
+function renderWatchlist() {
+  const el = document.getElementById('watchlistCards');
+  const emptyEl = document.getElementById('chartEmpty');
+  if (!el) return;
+  if (!WATCHLIST.length) {
+    el.innerHTML = '';
+    if (emptyEl) emptyEl.hidden = false;
+    return;
+  }
+  if (emptyEl) emptyEl.hidden = true;
+  el.innerHTML = WATCHLIST.map(sym => {
+    const bars = barsOf(sym);
+    const last = bars.at(-1);
+    const prev = bars.at(-2);
+    const price = last ? '$' + fmt(last.close) : '—';
+    const chgPct = (last && prev) ? (last.close - prev.close) / prev.close * 100 : null;
+    const chgStr = chgPct != null ? (chgPct >= 0 ? '+' : '') + fmt(chgPct) + '%' : '';
+    const chgCls = chgPct != null ? (chgPct >= 0 ? 'up' : 'down') : '';
+    const trade = openTrades().find(t => t.s === sym);
+    const setup = !trade && SETUPS.find(s => s.s === sym);
+    const badge = trade ? '<span class="badge ok">פעיל</span>' :
+                  setup ? '<span class="badge warn">סטאפ</span>' : '';
+    return `<div class="wl-card" onclick="openSymbol('${esc(sym)}')" data-wlsym="${esc(sym)}">
+      <div class="wl-sym">${esc(sym)} ${badge}</div>
+      <div class="wl-px"><div class="wl-price">${price}</div><div class="wl-chg ${chgCls}">${chgStr}</div></div>
+    </div>`;
+  }).join('');
+  el.querySelectorAll('.wl-card').forEach(card => {
+    const sym = card.dataset.wlsym;
+    let timer;
+    card.addEventListener('touchstart', () => { timer = setTimeout(() => showWlDelete(card, sym), 500); }, { passive: true });
+    card.addEventListener('touchend', () => clearTimeout(timer), { passive: true });
+    card.addEventListener('touchmove', () => clearTimeout(timer), { passive: true });
+  });
+}
+
 async function openSymbol(raw, opts = {}) {
   const sym = cleanSym(raw);
   if (!sym) return;
@@ -614,7 +679,8 @@ async function openSymbol(raw, opts = {}) {
   $('#q').value = '';
   $('#q').blur();
   touchRecent(sym);
-  $('#chartEmpty').hidden = true;
+  addToWatchlist(sym);
+  $('#chartHome').hidden = true;
   $('#chartBox').hidden = false;
   clearTimeout(CUR.poll);
   ensureChart();
@@ -2073,7 +2139,7 @@ function goTab(name, focusId, fromHistory) {
   if (name === 'active') renderActive();
   if (name === 'review') renderReview();
   if (name === 'settings') renderSettings();
-  if (name === 'chart') requestAnimationFrame(layoutPills);
+  if (name === 'chart') { renderWatchlist(); requestAnimationFrame(layoutPills); }
   if (focusId) {
     requestAnimationFrame(() => {
       const el = document.getElementById(focusId);
@@ -2140,6 +2206,7 @@ function boot() {
   document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.v)));
   new ResizeObserver(() => requestAnimationFrame(layoutPills)).observe($('#chartWrap'));
   renderRecent();
+  renderWatchlist();
   window.addEventListener('popstate', e => { if (e.state && e.state.tab) goTab(e.state.tab, null, true); });
   goTab(openTrades().length || SETUPS.length ? 'active' : 'chart');
   paintSync();

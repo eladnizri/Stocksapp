@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=a889ce912f">
+<link rel="stylesheet" href="style.css?v=6bcfd5a062">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -28,33 +28,38 @@
 
   <!-- ================================================ chart ============ -->
   <section class="page on" id="p-chart" aria-labelledby="h-chart">
-    <header class="top">
-      <h1 id="h-chart" class="vh">גרף</h1>
-      <form class="search" onsubmit="submitSearch(event)" role="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="q" type="search" placeholder="סימבול, למשל NVDA" autocomplete="off"
-               autocapitalize="characters" autocorrect="off" spellcheck="false"
-               enterkeyhint="go" aria-label="סימבול">
-        <button class="btn sm" type="submit">פתח</button>
-      </form>
-      <div class="chips" id="recent"></div>
-    </header>
-
-    <div id="chartEmpty" class="empty">
-      <div class="empty-art" aria-hidden="true">
-        <svg viewBox="0 0 120 60"><path d="M4 50 L22 34 L36 40 L56 18 L72 28 L92 10 L116 22"/></svg>
-      </div>
-      <p class="empty-t">פתח מניה כדי לבנות סטאפ</p>
-      <p class="empty-s">הקלד סימבול למעלה. הגרף נפתח עם ממוצעים, שיאים ושפלים מבניים, ומשם גוררים כניסה, סטופ ויעד.</p>
-      <div class="chips" aria-label="דוגמאות">
-        <button class="chip" onclick="openSymbol('SPY')">SPY</button>
-        <button class="chip" onclick="openSymbol('QQQ')">QQQ</button>
-        <button class="chip" onclick="openSymbol('NVDA')">NVDA</button>
+    <div id="chartHome">
+      <header class="top">
+        <h1 id="h-chart" class="vh">גרף</h1>
+        <form class="search" onsubmit="submitSearch(event)" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="q" type="search" placeholder="סימבול, למשל NVDA" autocomplete="off"
+                 autocapitalize="characters" autocorrect="off" spellcheck="false"
+                 enterkeyhint="go" aria-label="סימבול">
+          <button class="btn sm" type="submit">פתח</button>
+        </form>
+        <div class="chips" id="recent"></div>
+      </header>
+      <div id="watchlistCards"></div>
+      <div id="chartEmpty" class="empty">
+        <div class="empty-art" aria-hidden="true">
+          <svg viewBox="0 0 120 60"><path d="M4 50 L22 34 L36 40 L56 18 L72 28 L92 10 L116 22"/></svg>
+        </div>
+        <p class="empty-t">הוסף מניות לרשימה</p>
+        <p class="empty-s">הקלד סימבול למעלה. המניה תישמר ברשימה ואפשר לפתוח ממנה את הגרף והסטאפ.</p>
+        <div class="chips" aria-label="דוגמאות">
+          <button class="chip" onclick="openSymbol('SPY')">SPY</button>
+          <button class="chip" onclick="openSymbol('QQQ')">QQQ</button>
+          <button class="chip" onclick="openSymbol('NVDA')">NVDA</button>
+        </div>
       </div>
     </div>
 
     <div id="chartBox" hidden>
       <div class="sym-head">
+        <button class="wl-back" onclick="backToList()" aria-label="חזרה לרשימה">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        </button>
         <div>
           <div class="sym-name" id="cSym"></div>
           <div class="sym-sub" id="cSub"></div>
@@ -179,6 +184,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=c7c5f2ff16"></script>
+<script src="app.js?v=6585183ced"></script>
 </body>
 </html>
