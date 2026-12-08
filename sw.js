@@ -9,7 +9,7 @@
  * receives, and a VERSION bumped on every build is a prompt shown for a
  * deploy that changed nothing.
  */
-const VERSION = "72713c0248";
+const VERSION = "116ad7c9f8";
 const CACHE = "swings-" + VERSION;
 
 /* Only files that certainly exist. cache.addAll is all-or-nothing: one 404

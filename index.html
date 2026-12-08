@@ -72,12 +72,13 @@
       </div>
       <div class="toolbar">
         <div class="seg" id="range" role="group" aria-label="טווח">
-          <button data-n="63">3ח׳</button><button data-n="126">6ח׳</button><button data-n="252">שנה</button>
+          <button data-n="21">חודש</button><button data-n="63">3ח׳</button><button data-n="126">6ח׳</button>
         </div>
         <button class="tool" onclick="addUserLine()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg>קו</button>
         <button class="tool" onclick="addAlertLine()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>התראה</button>
+        <button class="tool" id="rsiTool" onclick="toggleRsi(this)">RSI</button>
       </div>
       <div id="setupPanel"></div>
       <div class="cta-bar" id="ctaBar"></div>
@@ -178,6 +179,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=0c25224f2d"></script>
+<script src="app.js?v=7e52b03ec1"></script>
 </body>
 </html>

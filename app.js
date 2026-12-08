@@ -14,7 +14,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const K = {
   setups: 'sw_setups', trades: 'sw_trades', alerts: 'sw_alerts',
   lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme',
-  range: 'sw_range', dirty: 'sw_dirty', synced: 'sw_synced',
+  range: 'sw_range', rsi: 'sw_rsi', dirty: 'sw_dirty', synced: 'sw_synced',
   // Carried over from the previous app: the token, the risk settings, the key.
   risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api'
 };
@@ -329,6 +329,21 @@ function emaArr(v, n) {
   }
   return out;
 }
+function rsiArr(closes, n = 14) {
+  const r = new Array(closes.length).fill(null);
+  if (closes.length <= n) return r;
+  let gAvg = 0, lAvg = 0;
+  for (let i = 1; i <= n; i++) { const d = closes[i] - closes[i - 1]; if (d > 0) gAvg += d; else lAvg -= d; }
+  gAvg /= n; lAvg /= n;
+  r[n] = lAvg === 0 ? 100 : 100 - 100 / (1 + gAvg / lAvg);
+  for (let i = n + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    gAvg = (gAvg * (n - 1) + Math.max(d, 0)) / n;
+    lAvg = (lAvg * (n - 1) + Math.max(-d, 0)) / n;
+    r[i] = lAvg === 0 ? 100 : 100 - 100 / (1 + gAvg / lAvg);
+  }
+  return r;
+}
 function smaLast(bars, n) {
   if (bars.length < n) return null;
   let s = 0;
@@ -468,7 +483,17 @@ function makeChart(el, { interactive = false, volume = true, mas = 3 } = {}) {
     color: T.down, lineWidth: 2, lineType: LC.LineType.WithSteps,
     priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false
   });
-  return { chart, candles, vol, ma, stopStep, T, lines: [] };
+  let rsiSeries = null;
+  if (interactive) {
+    rsiSeries = chart.addLineSeries({
+      priceScaleId: 'rsi', color: T.ma1, lineWidth: 1,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false
+    });
+    chart.priceScale('rsi').applyOptions({ scaleMargins: { top: 0.73, bottom: 0.02 }, drawTicks: false, borderVisible: false });
+    rsiSeries.createPriceLine({ price: 70, color: T.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+    rsiSeries.createPriceLine({ price: 30, color: T.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+  }
+  return { chart, candles, vol, ma, stopStep, rsi: rsiSeries, T, lines: [] };
 }
 
 function setBars(C, bars) {
@@ -483,6 +508,14 @@ function setBars(C, bars) {
       const arr = m.kind === 'ema' ? emaArr(cl, m.n) : smaArr(cl, m.n);
       m.s.setData(bars.map((b, i) => (arr[i] == null ? { time: b.time } : { time: b.time, value: arr[i] })));
     });
+  }
+  if (C.rsi) {
+    if (store.get(K.rsi)) {
+      const vals = rsiArr(bars.map(b => b.close));
+      C.rsi.setData(bars.map((b, i) => vals[i] == null ? { time: b.time } : { time: b.time, value: vals[i] }));
+    } else {
+      C.rsi.setData([]);
+    }
   }
 }
 
@@ -527,7 +560,7 @@ function tradeMarkers(t, bars) {
 /* ============================================================ chart tab */
 const CUR = {
   sym: null, C: null, mode: 'view', S: null, lock: null, poll: 0,
-  range: store.get(K.range, 126), pills: []
+  range: store.get(K.range, 63), pills: []
 };
 
 function cleanSym(s) {
@@ -693,6 +726,8 @@ function drawMain(resetRange) {
   drawOverlays();
   paintHead();
   paintLegend();
+  const rsiBtn = document.getElementById('rsiTool');
+  if (rsiBtn) rsiBtn.classList.toggle('on', !!store.get(K.rsi));
 }
 
 function setRange(n) {
@@ -701,6 +736,21 @@ function setRange(n) {
   const len = barsOf(CUR.sym).length;
   if (CUR.C && len) CUR.C.chart.timeScale().setVisibleLogicalRange({ from: len - n, to: len + 5 });
   document.querySelectorAll('#range button').forEach(b => b.classList.toggle('on', +b.dataset.n === n));
+}
+
+function toggleRsi(btn) {
+  const on = !store.get(K.rsi);
+  store.set(K.rsi, on);
+  btn.classList.toggle('on', on);
+  const C = CUR.C;
+  if (!C || !C.rsi) return;
+  if (on) {
+    const bars = barsOf(CUR.sym);
+    const vals = rsiArr(bars.map(b => b.close));
+    C.rsi.setData(bars.map((b, i) => vals[i] == null ? { time: b.time } : { time: b.time, value: vals[i] }));
+  } else {
+    C.rsi.setData([]);
+  }
 }
 
 /* Lines on the chart. Fixed ones are price lines with a title; the ones you
@@ -1028,8 +1078,8 @@ function renderSetupPanel() {
       <div id="setupNums"></div>
       <div class="frow">
         <label class="fld"><span>כמות מניות</span>
-          <input id="su-qty" inputmode="numeric" value="${S.qty || ''}"
-                 oninput="CUR.S.qtyTouched = this.value !== ''; CUR.S.qty = parseInt(this.value) || null; paintSetupNums(true)"></label>
+          <input id="su-qty" inputmode="decimal" value="${S.qty || ''}"
+                 oninput="CUR.S.qtyTouched = this.value !== ''; CUR.S.qty = parseFloat(this.value) || null; paintSetupNums(true)"></label>
         <label class="fld"><span>סוג סטאפ</span>
           <input id="su-tag" list="tagList" value="${esc(S.tag)}" placeholder="פריצה" autocomplete="off"
                  oninput="CUR.S.tag = this.value"></label>
@@ -1058,7 +1108,6 @@ function renderSetupPanel() {
       <div class="lvrow"><span class="s">סטופ ${ltr(usd(t.stop))}</span><span class="e">כניסה ${ltr(usd(t.entry))}</span>
         <span class="t">${t.target ? 'יעד ' + ltr(usd(t.target)) : ''}</span></div>
       <p class="hint">${n.p == null ? '' : 'כעת ' + ltr(rFmt(n.r)) + (n.total != null ? ' · ' + ltr(signed(n.total)) : '')}</p>
-      <button class="btn ghost" onclick="goTab('active', 't-${t.id}')">לניהול העסקה</button>
     </section>`;
   } else if (s) {
     box.innerHTML = `<section class="card">
@@ -1067,7 +1116,6 @@ function renderSetupPanel() {
         <span class="t">יעד ${ltr(usd(s.target))}</span></div>
       <div class="btns">
         <button class="btn" onclick="startSetup(findSetup(${s.id}))">ערוך על הגרף</button>
-        <button class="btn ghost" onclick="goTab('active', 's-${s.id}')">לפעילים</button>
       </div>
     </section>`;
   } else {
@@ -1137,7 +1185,7 @@ function paintSetupNums(fromQty) {
 function readSetupForm() {
   const S = CUR.S;
   if (!(S.stop < S.entry && S.target > S.entry)) { toast('הסטופ מתחת לכניסה והיעד מעליה'); return null; }
-  const qty = parseInt($('#su-qty').value, 10);
+  const qty = parseFloat($('#su-qty').value);
   return {
     s: CUR.sym, entry: S.entry, stop: S.stop, target: S.target,
     qty: qty > 0 ? qty : null, tag: $('#su-tag').value.trim(), note: $('#su-note').value.trim(),
@@ -1262,7 +1310,7 @@ function tradePanel(t, kind) {
   if (kind === 'sell') {
     return `<div class="panel"><div class="panel-t">מכירה חלקית · ${left} מניות פתוחות</div>
       <div class="frow">
-        <label class="fld"><span>כמות</span><input id="pq${t.id}" inputmode="numeric" value="${Math.floor(left / 2)}"></label>
+        <label class="fld"><span>כמות</span><input id="pq${t.id}" inputmode="decimal" value="${+(left / 2).toFixed(4)}"></label>
         <label class="fld"><span>מחיר</span><input id="pp${t.id}" inputmode="decimal" value="${px}"></label>
       </div>
       <div class="frow">${exitDateField(t)}</div><div class="fld-err" id="pe${t.id}"></div>
@@ -1283,7 +1331,7 @@ function tradePanel(t, kind) {
     </div>
     <div class="frow">
       <label class="fld"><span>סוג סטאפ</span><input id="eg${t.id}" value="${esc(t.tag)}" list="tagList2"></label>
-      <label class="fld"><span>כמות</span><input id="eq${t.id}" inputmode="numeric" value="${t.qty || ''}" ${soldQty(t) ? 'disabled' : ''}></label>
+      <label class="fld"><span>כמות</span><input id="eq${t.id}" inputmode="decimal" value="${t.qty || ''}" ${soldQty(t) ? 'disabled' : ''}></label>
     </div>
     <datalist id="tagList2">${tagOptions()}</datalist>
     <div class="frow"><label class="fld"><span>הערה</span><input id="en${t.id}" value="${esc(t.note)}"></label></div>
@@ -1321,7 +1369,7 @@ const lastExit = t => t.exits.reduce((m, x) => (x.d > m ? x.d : m), t.opened);
 function doSell(id, btn) {
   if (busy(btn)) return;
   const t = findTrade(id);
-  const q = parseInt($('#pq' + id).value, 10), p = num($('#pp' + id));
+  const q = parseFloat($('#pq' + id).value), p = num($('#pp' + id));
   const left = openQty(t);
   if (!(q > 0)) return panelErr(id, 'צריך כמות גדולה מאפס');
   if (q > left) return panelErr(id, 'יש רק ' + left + ' מניות פתוחות');
@@ -1360,7 +1408,7 @@ function doClose(id, btn) {
 function doEdit(id, btn) {
   if (busy(btn)) return;
   const t = findTrade(id);
-  const s = num($('#es' + id)), tg = num($('#et' + id)), q = parseInt($('#eq' + id).value, 10);
+  const s = num($('#es' + id)), tg = num($('#et' + id)), q = parseFloat($('#eq' + id).value);
   const p = priceOf(t.s);
   if (!(s > 0)) return panelErr(id, 'צריך סטופ');
   if (p != null && s >= p) return panelErr(id, 'הסטופ מעל המחיר הנוכחי — העסקה הייתה נסגרת');
@@ -1524,7 +1572,7 @@ function setupActions(s) {
     return `<div class="panel"><div class="panel-t">נכנסתי ל-${s.s}</div>
       <div class="frow">
         <label class="fld"><span>מחיר כניסה בפועל</span><input id="ip${s.id}" inputmode="decimal" value="${fill.toFixed(2)}"></label>
-        <label class="fld"><span>כמות</span><input id="iq${s.id}" inputmode="numeric" value="${s.qty || ''}"></label>
+        <label class="fld"><span>כמות</span><input id="iq${s.id}" inputmode="decimal" value="${s.qty || ''}"></label>
       </div><div class="fld-err" id="pe${s.id}"></div>
       <div class="btns"><button class="btn" onclick="doEnter(${s.id}, this)">פתח עסקה</button>
         <button class="btn text" onclick="closePanel('s',${s.id})">בטל</button></div></div>`;
@@ -1539,7 +1587,7 @@ function setupActions(s) {
 function doEnter(id, btn) {
   if (busy(btn)) return;
   const s = findSetup(id);
-  const p = num($('#ip' + id)), q = parseInt($('#iq' + id).value, 10);
+  const p = num($('#ip' + id)), q = parseFloat($('#iq' + id).value);
   if (!(p > 0)) return panelErr(id, 'צריך מחיר כניסה');
   if (p <= s.stop) return panelErr(id, 'המחיר מתחת לסטופ של הסטאפ');
   SETUPS = SETUPS.filter(x => x.id !== id);
