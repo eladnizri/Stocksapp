@@ -42,20 +42,6 @@
       "kind": "target"
     },
     {
-      "s": "SNOW",
-      "d": "below",
-      "p": 282,
-      "tid": 1796654510361,
-      "kind": "stop"
-    },
-    {
-      "s": "SNOW",
-      "d": "above",
-      "p": 340,
-      "tid": 1796654510361,
-      "kind": "target"
-    },
-    {
       "s": "GOOGL",
       "d": "below",
       "p": 280,
@@ -78,13 +64,6 @@
       "qty": 1.525,
       "stop": 51.5,
       "target": 85
-    },
-    {
-      "s": "SNOW",
-      "entry": 297.53,
-      "qty": 0.3363,
-      "stop": 282,
-      "target": 340
     },
     {
       "s": "GOOGL",
