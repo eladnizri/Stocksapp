@@ -113,6 +113,15 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 html { background: var(--bg); }
+/* iOS 26 (WebKit bug 301108): a home-screen app with a translucent status
+   bar gets a view shorter than the screen by the status bar's height while
+   the document is no taller than that view, leaving a native strip at the
+   bottom. A screen-tall document gets the full screen. The 100lvh cap keeps
+   it from scrolling; with an opaque status bar the top inset is 0 and this
+   is 100%, a no-op. */
+@media (display-mode: standalone) {
+  html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+}
 /* WebKit colors any native area outside the web view (the home-screen
    gap below) from body's background, falling back to html's. Keep body
    transparent so that area matches the tab bar, and paint the page

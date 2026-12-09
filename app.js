@@ -2430,7 +2430,22 @@ function renderSettings() {
   renderGh();
   const v = /[?&]v=([0-9a-f]+)/.exec(($('script[src*="app.js"]') || {}).src || '');
   $('#about').innerHTML = 'גרסה ' + (v ? v[1].slice(0, 7) : 'פיתוח') +
-    ' · גרפים: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>';
+    ' · גרפים: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>' +
+    '<br>' + screenInfo();
+}
+
+// One line of layout numbers, so a home-screen screenshot shows whether iOS
+// gave the app the whole screen (window = screen height) or a short view.
+function screenInfo() {
+  const p = document.createElement('div');
+  p.style.cssText = 'position:fixed;top:0;bottom:0;width:0;visibility:hidden;' +
+    'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+  document.body.appendChild(p);
+  const cs = getComputedStyle(p), h = Math.round(p.getBoundingClientRect().height);
+  const ins = parseFloat(cs.paddingTop) + '/' + parseFloat(cs.paddingBottom);
+  p.remove();
+  return 'תצוגה ' + ltrT(screen.width + '×' + screen.height + ' · ' + h + ' · ' + ins +
+    (navigator.standalone ? ' · app' : ''));
 }
 
 function paintRiskHint() {
