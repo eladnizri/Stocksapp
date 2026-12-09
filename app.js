@@ -2057,6 +2057,10 @@ function paintActiveLive() {
   open.forEach(t => {
     const n = tradeNow(t);
     const id = t.id;
+    // Totals cover every open trade; only the one open in the sheet has a card.
+    if (n.total != null) { pnl += n.total; hasPnl = true; }
+    const left = openQty(t);
+    if (left) { risk += Math.max(0, left * (t.entry - t.stop)); sized++; }
     const pl = document.querySelector(`[data-l="pl${id}"]`);
     if (!pl) return;
     if (n.p != null) {
@@ -2065,10 +2069,7 @@ function paintActiveLive() {
       const r = document.querySelector(`[data-l="r${id}"]`);
       r.textContent = rFmt(n.r);
       r.className = 'r ' + cls(n.r);
-      if (n.total != null) { pnl += n.total; hasPnl = true; }
     }
-    const left = openQty(t);
-    if (left) { risk += Math.max(0, left * (t.entry - t.stop)); sized++; }
     const days = daysBetween(t.opened, isoDay());
     document.querySelector(`[data-l="meta${id}"]`).innerHTML =
       (n.p != null ? '<b>' + ltr(usd(n.p)) + '</b> · ' : '') +
