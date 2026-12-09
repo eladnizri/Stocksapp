@@ -848,6 +848,11 @@ function setSwipe(row, x, animate) {
   main.style.transition = animate ? '' : 'none';
   main.style.transform = x ? `translateX(${x}px)` : '';
   row.querySelector('.wl-act').style.width = Math.max(SWIPE_W, x) + 'px';
+  // The red action layer exists only while a row is pulled aside, so it never
+  // tints the list's rounded corners at rest.
+  clearTimeout(row.swT);
+  if (x) row.classList.add('sw');
+  else row.swT = setTimeout(() => row.classList.remove('sw'), animate ? 320 : 0);
 }
 function openSwipe(row) {
   if (OPEN_ROW && OPEN_ROW !== row) closeSwipe();
