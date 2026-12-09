@@ -1020,3 +1020,9 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .bell-hint { display: flex; align-items: flex-start; gap: 6px; }
 .bell-hint .ico { flex: none; margin-top: 3px; color: var(--alert-line); }
 #revKpis:not(:empty) { margin-bottom: 12px; }
+.mk { margin: 12px 0; }
+.mk .chips { gap: 6px; }
+.mk .chip { min-height: 36px; font-size: .875rem; }
+#table:not(:empty), #mkSum:not(:empty) { display: block; margin-top: 12px; }
+.panel .mk .chip:not(.on) { background: var(--surface); }
+.trail .guard { margin-bottom: 8px; }

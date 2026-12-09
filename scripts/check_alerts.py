@@ -196,8 +196,112 @@ def positions(raw):
             qty = float(pos.get("qty")) if pos.get("qty") else None
         except (TypeError, ValueError):
             qty = None
-        out.append({"s": sym, "entry": entry, "qty": qty})
+
+        def num(k):
+            try:
+                v = float(pos.get(k))
+                return v if v > 0 else None
+            except (TypeError, ValueError):
+                return None
+        stop = num("stop")
+        # The trailing-stop and earnings advice need these; older payloads
+        # (before the app sent them) just go without.
+        out.append({"s": sym, "entry": entry, "qty": qty,
+                    "id": str(pos.get("id") or sym), "stop": stop,
+                    "stop0": num("stop0") or stop,
+                    "opened": str(pos.get("opened") or "")})
     return out
+
+
+# ---- trailing stop: the same three suggestions the app shows --------------
+CANDLES = os.path.join(DATA, "candles")
+
+
+def load_bars(sym):
+    """[{t,h,l,c}] from data/candles/SYM.json, oldest first."""
+    raw = load_json(os.path.join(CANDLES, f"{sym}.json"), {})
+    out = []
+    for b in (raw.get("bars") or []) if isinstance(raw, dict) else []:
+        try:
+            out.append({"t": b[0], "h": float(b[2]), "l": float(b[3]),
+                        "c": float(b[4])})
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def atr(bars, n=14):
+    if len(bars) < 2:
+        return None
+    trs = [max(b["h"] - b["l"], abs(b["h"] - bars[i - 1]["c"]),
+               abs(b["l"] - bars[i - 1]["c"]))
+           for i, b in enumerate(bars) if i >= max(1, len(bars) - n)]
+    return sum(trs) / len(trs) if trs else None
+
+
+def swing_lows(bars, k, start):
+    """Lows that beat the k bars on each side, as the app's pivots()."""
+    out = []
+    for i in range(max(start, k), len(bars) - k):
+        if all((bars[j]["l"] >= bars[i]["l"] if j < i else bars[j]["l"] > bars[i]["l"])
+               for j in range(i - k, i + k + 1) if j != i):
+            out.append(bars[i]["l"])
+    return out
+
+
+def trail_for(pos, price, bars):
+    """Best stop to trail to, or None - app.js trailFor() on daily bars.
+
+    shortcut: no intraday bar for today (the app builds one from live
+    prices), so ATR and swing lows lag by at most a session.
+    """
+    if not bars or price is None or not pos["stop"] or not pos["stop0"]:
+        return None
+    risk = pos["entry"] - pos["stop0"]
+    if risk <= 0:
+        return None
+    i0 = next((i for i, b in enumerate(bars) if b["t"] >= pos["opened"]), -1)
+    since = bars[i0:] if i0 >= 0 else []
+    hi = max([price, pos["entry"]] + [b["h"] for b in since])
+    a = atr(bars)
+    room = price - 0.5 * (a or 0)
+    out = []
+    if pos["stop"] < pos["entry"] and hi >= pos["entry"] + risk and pos["entry"] < room:
+        out.append((pos["entry"], "נקודת הכניסה (Breakeven)"))
+    if a:
+        c = round(hi - 3 * a, 2)
+        if pos["stop"] < c < room:
+            out.append((c, "Chandelier 3ATR"))
+        if i0 >= 0:
+            lows = swing_lows(bars, 2, i0)
+            if lows:
+                sw = round(lows[-1] - 0.1 * a, 2)
+                if pos["stop"] < sw < room:
+                    out.append((sw, "שפל מבני"))
+    if not out:
+        return None
+    p, label = max(out)
+    return {"p": p, "label": label, "atr": a or 0, "r": (price - pos["entry"]) / risk}
+
+
+def earnings_advice(pos, price):
+    """One line on what to do with a held position before a report."""
+    if not pos.get("stop0") or price is None:
+        return ""
+    risk = pos["entry"] - pos["stop0"]
+    if risk <= 0:
+        return ""
+    r = (price - pos["entry"]) / risk
+    at = f"כרגע {r:+.1f}R"
+    if pos["stop"] and pos["stop"] >= pos["entry"]:
+        return (f"{at}, הסטופ כבר מעל הכניסה. שים לב: פער בדוח יכול "
+                "לדלג מעל הסטופ.")
+    if r >= 1:
+        return f"{at}. שקול למכור חלק או להעלות את הסטופ לכניסה לפני הדוח."
+    if r > 0:
+        return f"{at}. שקול להקטין את הפוזיציה: פער בדוח יכול לדלג מעל הסטופ."
+    return (f"{at}. שקול לצאת או להקטין: פער בדוח יכול לדלג מעל הסטופ "
+            "ולהפסיד יותר מ-1R.")
 
 
 def load_user(raw, topic):
@@ -605,27 +709,71 @@ def main():
             # Keyed by the report date itself, not by how many days out it is,
             # so this fires exactly once per report - whichever run first sees
             # it inside the window - rather than once a day as it counts down.
+            # A held position gets one more on the eve (or the day itself),
+            # when there is still a session left to act in.
             key = f"earnings|{sym}|{er['d']}"
+            days_out = (dt.date.fromisoformat(er["d"]) - dt.date.today()).days
             if key in state:
-                continue
+                if sym not in held or days_out > 1:
+                    continue
+                key = f"earnings|{sym}|eve|{er['d']}"
+                if key in state:
+                    continue
             when_word = earnings_when(er["d"])
             session_word = {"pre": " (לפני הפתיחה)",
                             "post": " (אחרי הנעילה)"}.get(er.get("t"), "")
             eps_line = f"\nתחזית EPS: {er['eps']}" if er.get("eps") else ""
+            advice = [earnings_advice(p, prices.get(sym))
+                      for p in user["positions"] if p["s"] == sym]
+            advice = "\n".join(a for a in advice if a)
             ok = notify(
                 user["topic"],
                 f"{sym} מדווחת {when_word}",
                 f"{sym} מדווחת רבעון {when_word}{session_word}\n"
                 f"{'יש לך פוזיציה פתוחה' if sym in held else 'יש לך סטאפ פתוח'}"
-                f"{eps_line}",
+                f"{eps_line}{chr(10) + advice if advice else ''}",
                 ["loudspeaker"],
                 args.dry_run,
             )
             if ok:
                 sent += 1
                 state[key] = {"fired": now, "d": er["d"]}
+                if days_out <= 1:   # already the eve: this was the eve notice
+                    state[f"earnings|{sym}|eve|{er['d']}"] = {"fired": now, "d": er["d"]}
                 changed = True
                 log(f"    EARNINGS {sym} on {er['d']}")
+            else:
+                failed += 1
+
+        # --- a higher stop to trail to, for each open trade -----------------
+        # Keyed by trade, holding the level last suggested. It speaks again
+        # only once the suggestion has climbed half an ATR past that, so a
+        # chandelier rising a few cents a day does not buzz every run.
+        for pos in user["positions"]:
+            price = prices.get(pos["s"])
+            sug = trail_for(pos, price, load_bars(pos["s"]))
+            if not sug:
+                continue
+            key = f"trail|{pos['id']}"
+            prev = state.get(key)
+            if isinstance(prev, dict) and sug["p"] < prev.get("p", 0) + 0.5 * sug["atr"]:
+                continue
+            gain = ""
+            if pos["qty"]:
+                gain = f" · נועל {money((sug['p'] - pos['entry']) * pos['qty'])}"
+            ok = notify(
+                user["topic"],
+                f"{pos['s']} · סטופ נגרר",
+                f"אפשר להזיז את הסטופ ל-${sug['p']:,.2f} ({sug['label']}){gain}\n"
+                f"סטופ נוכחי ${pos['stop']:,.2f} · כעת ${price:,.2f} ({sug['r']:+.1f}R)",
+                ["arrow_up"],
+                args.dry_run,
+            )
+            if ok:
+                sent += 1
+                state[key] = {"p": sug["p"], "fired": now}
+                changed = True
+                log(f"    TRAIL {pos['s']} -> {sug['p']}")
             else:
                 failed += 1
 
@@ -647,7 +795,13 @@ def main():
     DATED = ("move|", "report|", "earnings|")
     live = {alert_key(a) for a in u["alerts"]}
 
+    held_ids = {p["id"] for p in u["positions"]}
     for key in list(state):
+        if key.startswith("trail|"):
+            if key.split("|", 1)[1] not in held_ids:
+                del state[key]
+                changed = True
+            continue
         # An alert deleted from the list should not leave its state behind.
         # Only alert keys are pruned this way: the move, report and earnings
         # keys are dated, not tied to any alert, and wiping them would re-send

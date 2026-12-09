@@ -1866,7 +1866,7 @@ function tradePanel(t, kind) {
       <div class="frow">
         <label class="fld"><span>מחיר יציאה</span><input id="pp${t.id}" inputmode="decimal" value="${px}"></label>
         ${exitDateField(t)}
-      </div><div class="fld-err" id="pe${t.id}"></div>
+      </div>${mistakeChips(t)}<div class="fld-err" id="pe${t.id}"></div>
       <div class="btns"><button class="btn" onclick="doClose(${t.id}, this)">סגור עסקה</button>${cancel}</div></div>`;
   }
   return `<div class="panel"><div class="panel-t">עריכה</div>
@@ -2036,6 +2036,17 @@ function trailFor(t) {
   return out.sort((x, y) => y.p - x.p);
 }
 
+/* What to do with a position before a report. Same wording as the runner's
+   notification (check_alerts.py earnings_advice). */
+function earningsAdvice(t, p) {
+  const r = (p - t.entry) / riskPS(t);
+  const at = 'כרגע ' + ltr(rFmt(r));
+  if (t.stop >= t.entry) return at + ', הסטופ כבר מעל הכניסה. שים לב: פער בדוח יכול לדלג מעל הסטופ.';
+  if (r >= 1) return at + '. שקול למכור חלק או להעלות את הסטופ לכניסה לפני הדוח.';
+  if (r > 0) return at + '. שקול להקטין את הפוזיציה: פער בדוח יכול לדלג מעל הסטופ.';
+  return at + '. שקול לצאת או להקטין: פער בדוח יכול לדלג מעל הסטופ ולהפסיד יותר מ-1R.';
+}
+
 function applyTrail(btn, id, p, k) {
   if (!confirmTap(btn, 'אשר סטופ ' + usd(p))) return;
   const t = findTrade(id);
@@ -2078,10 +2089,13 @@ function paintActiveLive() {
       (left ? ' · ' + (soldQty(t) ? left + ' מתוך ' + t.qty : left) + ' מניות' : '') +
       (t.stop >= t.entry ? ' · <b class="up">מוגנת</b>' : '');
     const sug = trailFor(t);
-    const html = (n.p != null && n.p <= t.stop)
+    const er = erDays(CANDLES[t.s] && CANDLES[t.s].er);
+    const html = (er != null && er <= 3 && n.p != null
+      ? `<div class="guard warn"><i>i</i><span>דוח ${erWhen(er)}. ${earningsAdvice(t, n.p)}</span></div>` : '') +
+      ((n.p != null && n.p <= t.stop)
       ? `<div class="guard bad"><i>!</i><span>המחיר ${ltr(usd(n.p))} מתחת לסטופ. אם יצאת, סגור את העסקה.</span></div>`
       : ((n.p != null && t.target && n.p >= t.target)
-        ? `<div class="guard warn"><i>i</i><span>המחיר מעל היעד. אפשר למכור חלק או להדק את הסטופ.</span></div>` : '') +
+        ? `<div class="guard warn"><i>i</i><span>המחיר מעל היעד. אפשר למכור חלק או להדק את הסטופ.</span></div>` : '')) +
       (sug.length ? `<div class="trail-t">הצעה לסטופ נגרר</div><div class="chips">` +
       sug.slice(0, TRAIL_MORE[id] ? sug.length : 1).map(s => `<button class="chip sug" onclick="applyTrail(this, ${id}, ${s.p}, '${s.k}')">` +
         `הזז ל-${ltr(usd(s.p))} <small>${s.label} · ${ltr(rFmt((s.p - t.entry) / riskPS(t)))}</small></button>`).join('') +
@@ -2311,6 +2325,8 @@ function renderReview() {
   if (!list.length) {
     $('#stats').innerHTML = '';
     $('#byTag').innerHTML = '';
+    $('#table').innerHTML = '';
+    $('#mkSum').innerHTML = '';
     $('#closedList').innerHTML = '<div class="empty-card">עוד אין עסקאות סגורות.<br>כשתסגור עסקה, תראה כאן את הגרף שלה, כמה היא הלכה לטובתך ונגדך, ומה קרה אחרי היציאה.</div>';
     return;
   }
@@ -2330,6 +2346,9 @@ function renderReview() {
         ${stat('Profit factor', st.pf == null ? '∞' : fmt(st.pf, 2))}
         ${stat('ימים בעסקה', fmt(st.days, 0))}
       </div></div></section>`;
+
+  $('#table').innerHTML = tableCard(list);
+  paintMistakes(list);
 
   const tags = {};
   list.forEach(t => { (tags[t.tag || 'ללא סוג'] = tags[t.tag || 'ללא סוג'] || []).push(t); });
@@ -2415,6 +2434,7 @@ function reviewDetail(t) {
   const last = t.stops && t.stops.length ? t.stops[t.stops.length - 1].p : t.stop;
   return `<div class="mini" id="m-r${t.id}">${bars ? '' : '<div class="mini-msg">טוען גרף…</div>'}</div>
     ${ex}
+    ${mistakeChips(t)}
     <div class="facts">
       <span>כניסה <b>${ltr(usd(t.entry))}</b></span><span>יציאה ממוצעת <b>${ltr(usd(res.exit))}</b></span>
       <span>סטופ התחלתי <b>${ltr(usd(t.stop0))}</b></span><span>סטופ אחרון <b>${ltr(usd(last))}</b></span>
@@ -2422,6 +2442,95 @@ function reviewDetail(t) {
     </div>
     ${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}
     <div class="btns"><button class="btn text" onclick="if (confirmTap(this,'למחוק? לחץ שוב')) deleteTrade(${t.id})">מחק עסקה</button></div>`;
+}
+
+/* ---- Left on the table: how much of the move the exits kept, and what a
+   mechanical 3ATR chandelier from the entry would have done instead. */
+function simTrail(t, bars) {
+  const R = riskPS(t);
+  const i0 = firstIdx(bars, t.opened);
+  if (i0 < 0 || !(R > 0)) return null;
+  let stop = t.stop0, hi = t.entry;   // the entry day's high may predate the entry
+  for (let i = i0 + 1; i < bars.length; i++) {
+    const b = bars[i];
+    if (b.low <= stop) return { r: (Math.min(b.open, stop) - t.entry) / R, open: false };
+    hi = Math.max(hi, b.high);
+    const a = atr(bars.slice(0, i + 1));
+    if (a) stop = Math.max(stop, hi - 3 * a);
+  }
+  return { r: (bars[bars.length - 1].close - t.entry) / R, open: true };
+}
+
+function tableCard(list) {
+  const rows = [];
+  list.forEach(t => {
+    const bars = reviewBars(t);
+    const x = bars && excursion(t, bars);
+    if (x) rows.push({ x, r: x.res.r, sim: simTrail(t, bars) });
+  });
+  if (!rows.length) return '';
+  const avg = a => a.reduce((s, v) => s + v, 0) / a.length;
+  const wins = rows.filter(o => o.r > 0 && o.x.mfe > 0);
+  const caught = wins.length ? Math.round(avg(wins.map(o => Math.min(1, o.r / o.x.mfe))) * 100) : null;
+  const sims = rows.filter(o => o.sim);
+  const simR = sims.length ? avg(sims.map(o => o.sim.r)) : null;
+  const realR = sims.length ? avg(sims.map(o => o.r)) : null;
+  const still = sims.filter(o => o.sim.open).length;
+  const diff = simR == null ? 0 : simR - realR;
+  const verdict = simR == null ? ''
+    : diff > 0.2 ? `סטופ נגרר מכני היה נותן בערך ${ltr(rFmt(diff))} יותר לעסקה.`
+    : diff < -0.2 ? `היציאות שלך טובות מסטופ נגרר מכני, ב-${ltr(rFmt(-diff))} לעסקה.`
+    : 'היציאות שלך קרובות למה שסטופ נגרר היה נותן.';
+  const stat = (k, v, c = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`;
+  return `<section class="card"><h2 class="card-t">מה נשאר על השולחן</h2>
+    <div class="stat-grid">
+      ${stat('מימשת מהתנועה', caught == null ? '—' : caught + '%')}
+      ${stat('שיא ממוצע לטובתך', rFmt(avg(rows.map(o => o.x.mfe))), 'up')}
+      ${stat('יצאת בממוצע', rFmt(avg(rows.map(o => o.r))), cls(avg(rows.map(o => o.r))))}
+      ${stat('סטופ נגרר 3ATR', rFmt(simR), cls(simR))}
+    </div>
+    <p class="hint">${verdict}${still ? ` ${still === 1 ? 'עסקה אחת עדיין הייתה פתוחה' : still + ' עסקאות עדיין היו פתוחות'} בסימולציה, לפי הסגירה האחרונה.` : ''}${
+      rows.length < list.length ? ` מבוסס על ${rows.length} מתוך ${list.length} עסקאות; לשאר עוד אין נרות.` : ''}</p>
+  </section>`;
+}
+
+/* ---- Mistakes: tagged at close or in the review, summed by what they cost
+   against the trades with none. */
+const MISTAKES = ['נכנסתי מוקדם', 'רדפתי אחרי המחיר', 'הזזתי סטופ למטה', 'יצאתי מפחד', 'יצאתי מאוחר', 'גודל לא נכון', 'בלי תוכנית'];
+function mistakeChips(t) {
+  const on = t.mistakes || [];
+  return `<div class="mk"><div class="trail-t">מה השתבש? (רשות)</div><div class="chips">${MISTAKES.map((m, i) =>
+    `<button type="button" class="chip${on.includes(m) ? ' on' : ''}" aria-pressed="${on.includes(m)}" onclick="toggleMistake(${t.id}, ${i}, this)">${m}</button>`).join('')}</div></div>`;
+}
+function toggleMistake(id, i, btn) {
+  const t = findTrade(id), m = MISTAKES[i];
+  if (!t) return;
+  const set = new Set(t.mistakes || []);
+  set.has(m) ? set.delete(m) : set.add(m);
+  t.mistakes = MISTAKES.filter(x => set.has(x));
+  btn.classList.toggle('on', set.has(m));
+  btn.setAttribute('aria-pressed', set.has(m));
+  saveTrades(true);
+  haptic(8);
+  if (t.status === 'closed') paintMistakes(closedTrades());
+}
+function paintMistakes(list) {
+  const el = $('#mkSum');
+  const clean = list.filter(t => !(t.mistakes || []).length).map(t => closedResult(t).r);
+  const cleanR = clean.length ? clean.reduce((a, v) => a + v, 0) / clean.length : null;
+  const rows = MISTAKES.map(m => {
+    const rs = list.filter(t => (t.mistakes || []).includes(m)).map(t => closedResult(t).r);
+    if (!rs.length) return null;
+    const a = rs.reduce((s, v) => s + v, 0) / rs.length;
+    return { m, n: rs.length, a, cost: cleanR == null ? null : (a - cleanR) * rs.length };
+  }).filter(Boolean).sort((x, y) => (x.cost ?? 0) - (y.cost ?? 0));
+  el.innerHTML = rows.length ? `<section class="card"><h2 class="card-t">טעויות</h2><table class="tagtbl">
+      <thead><tr><th>טעות</th><th>עסקאות</th><th>R ממוצע</th><th>עלות</th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td>${x.m}</td><td>${x.n}</td><td class="${cls(x.a)}">${ltr(rFmt(x.a))}</td>
+        <td class="${cls(x.cost)}">${x.cost == null ? '—' : ltr(rFmt(x.cost))}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="hint">${cleanR == null ? 'העלות תחושב כשיהיו גם עסקאות בלי טעות.'
+        : `עלות: כמה R הטעות עלתה בסך הכול, לעומת עסקה בלי טעויות (ממוצע ${ltr(rFmt(cleanR))}).`}</p></section>` : '';
 }
 
 function mountReview(t) {
@@ -2581,7 +2690,7 @@ function syncPayload() {
     if (t.target) add(t.s, 'above', t.target, 'יעד');
   });
   ALERTS.forEach(a => add(a.s, a.d, a.p, 'התראת מחיר'));
-  const positions = openTrades().map(t => ({ s: t.s, entry: t.entry, qty: openQty(t), stop: t.stop, target: t.target }));
+  const positions = openTrades().map(t => ({ id: t.id, s: t.s, entry: t.entry, qty: openQty(t), stop: t.stop, stop0: t.stop0, target: t.target, opened: t.opened }));
   return JSON.stringify({ alerts, positions, charts: chartSymbols() }, null, 1) + '\n';
 }
 
