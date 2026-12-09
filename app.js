@@ -51,6 +51,7 @@ const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const r2 = v => Math.round(v * 100) / 100;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const ltr = s => '<span class="ltr">' + s + '</span>';
+const ltrT = s => '\u2066' + s + '\u2069';      // the same for plain text (toasts)
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const dayMs = s => Date.parse(s + 'T12:00:00');
@@ -222,10 +223,10 @@ function priceOf(sym) {
   const c = CANDLES[sym];
   return c && c.bars.length ? c.bars[c.bars.length - 1].close : null;
 }
-function setPx(sym, p, at, c) {
+function setPx(sym, p, at, c, live) {
   const cur = PX[sym];
   if (cur && cur.at >= at) return false;
-  PX[sym] = { p, at, c: c == null ? null : c };
+  PX[sym] = { p, at, c: c == null ? null : c, live: !!live };
   PRICES_AT = Math.max(PRICES_AT, at);
   return true;
 }
@@ -252,7 +253,7 @@ async function loadFinnhub() {
   const got = await Promise.all(syms.map(s =>
     getJson('https://finnhub.io/api/v1/quote?symbol=' + encodeURIComponent(s) +
             '&token=' + encodeURIComponent(key), 8000)
-      .then(d => (d && d.c > 0 ? setPx(s, d.c, Date.now(), d.dp) : false))
+      .then(d => (d && d.c > 0 ? setPx(s, d.c, Date.now(), d.dp, true) : false))
       .catch(() => false)));
   if (got.some(Boolean)) onPrices();
 }
@@ -306,6 +307,9 @@ function marketStatus(now = Date.now()) {
 
 const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const hm = ts => new Date(ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+/* "14:32" today, "5.12 14:32" on any other day, so Friday's price does not
+   look fresh on Monday. */
+const stamp = ts => ltrT((isoDay(new Date(ts)) === isoDay() ? '' : heDate(isoDay(new Date(ts))) + ' ') + hm(ts));
 function marketLine() {
   const m = marketStatus();
   if (m.open) {
@@ -776,6 +780,7 @@ function wlMain(sym) {
       (WL_MODE === 'abs' ? signed(ch.abs) : pctFmt(ch.pct, 2)) + '</button>';
   return `<div class="wl-l"><div class="wl-sym">${esc(sym)}</div>${st ? `<div class="wl-st">${st}</div>` : ''}</div>` +
     (none ? '' : sparkSvg(sym)) +
+    `<button class="wl-x" type="button" tabindex="-1" aria-hidden="true" title="הסר מהרשימה">✕</button>` +
     `<div class="wl-r">${none ? '<div class="wl-price">—</div>' : p == null ? '<span class="wl-price sk"></span>'
       : `<div class="wl-price">${fmt(p)}</div>`}${chg}</div>`;
 }
@@ -821,7 +826,7 @@ function paintMarket() {
   const ln = $('#mktLine');
   if (ln) { ln.textContent = m.text; ln.classList.toggle('open', m.open); }
   const ft = $('#wlFoot');
-  if (ft) ft.textContent = WATCHLIST.length && PRICES_AT ? 'עודכן ' + hm(PRICES_AT) : '';
+  if (ft) ft.textContent = WATCHLIST.length && PRICES_AT ? 'עודכן ' + stamp(PRICES_AT) : '';
 }
 
 function flash(el, up) {
@@ -906,7 +911,7 @@ function initWatchlist() {
     if (Date.now() < NO_CLICK) return;
     const row = e.target.closest('.wl-row');
     if (!row) return;
-    if (e.target.closest('.wl-act')) { removeFromWatchlist(row.dataset.sym); return; }
+    if (e.target.closest('.wl-act, .wl-x')) { removeFromWatchlist(row.dataset.sym); return; }
     if (OPEN_ROW) { closeSwipe(); return; }
     if (e.target.closest('.wl-chg')) {
       WL_MODE = WL_MODE === 'pct' ? 'abs' : 'pct';
@@ -947,8 +952,8 @@ async function openSymbol(raw, opts = {}) {
   CUR.sym = sym;
   $('#q').value = '';
   $('#q').blur();
-  touchRecent(sym);
-  addToWatchlist(sym);
+  touchRecent(sym);           // also asks the runner to build its candles
+  if (CANDLES[sym]) addToWatchlist(sym);
   $('#chartHome').hidden = true;
   $('#chartBox').hidden = false;
   paintTopbar();
@@ -961,6 +966,7 @@ async function openSymbol(raw, opts = {}) {
     const c = await loadCandles(sym, true);
     if (CUR.sym !== sym) return;
     if (!c) { clearChart(); waitForCandles(sym, 0); return; }
+    addToWatchlist(sym);
     hideMsg();
     drawMain(true);
     if (opts.edit) startSetup(opts.edit);
@@ -972,42 +978,60 @@ async function openSymbol(raw, opts = {}) {
   loadFinnhub();
 }
 
+/* Forget a symbol that has no data: out of the recent chips and the list. */
+function dropSymbol(sym) {
+  clearTimeout(CUR.poll);
+  const rest = Object.assign({}, RECENT);
+  delete rest[sym];
+  setRecent(rest);
+  if (WATCHLIST.includes(sym)) setWatchlist(WATCHLIST.filter(s => s !== sym));
+  backToList();
+  toast(sym + ' הוסר');
+}
+const dropBtn = sym => `<button class="btn sm ghost" onclick="dropSymbol('${sym}')">הסר את ${sym}</button>`;
+
 function waitForCandles(sym, n) {
   if (!ghToken()) {
     showMsg(`<div><b>אין עדיין נתונים ל-${sym}</b>כדי שהשרת יבנה נרות למניה חדשה, צריך לחבר את GitHub בהגדרות.` +
-            `<br><button class="btn sm" onclick="goTab('settings')">להגדרות</button></div>`);
+            `<div class="msg-btns"><button class="btn sm" onclick="goTab('settings')">להגדרות</button>${dropBtn(sym)}</div></div>`);
     return;
   }
   if (SYNC.state === 'err') {
     showMsg(`<div><b>הבקשה לשרת נכשלה</b>${esc(SYNC.msg)}` +
-            `<br><button class="btn sm" onclick="syncNow().then(()=>openSymbol('${sym}'))">נסה שוב</button></div>`);
+            `<div class="msg-btns"><button class="btn sm" onclick="syncNow().then(()=>openSymbol('${sym}'))">נסה שוב</button>${dropBtn(sym)}</div></div>`);
     return;
   }
   if (n > 40) {
     const rest = Object.assign({}, RECENT);
     delete rest[sym];
     setRecent(rest);
+    if (WATCHLIST.includes(sym)) setWatchlist(WATCHLIST.filter(s => s !== sym));
     showMsg(`<div><b>לא נמצאו נתונים ל-${sym}</b>ייתכן שהסימבול לא קיים, או שהשרת עוד לא רץ.` +
-            `<br><button class="btn sm" onclick="openSymbol('${sym}')">נסה שוב</button></div>`);
+            `<div class="msg-btns"><button class="btn sm" onclick="openSymbol('${sym}')">נסה שוב</button>${dropBtn(sym)}</div></div>`);
     return;
   }
   const secs = n * 8;
   showMsg(`<div><div class="spinner"></div><b>בונה נרות ל-${sym}</b>השרת מכין את הנתונים, בדרך כלל תוך פחות מדקה` +
-          (secs >= 16 ? ` (עברו ${secs} שניות)` : '') + `. אפשר להמשיך להשתמש באפליקציה בינתיים.</div>`);
+          (secs >= 16 ? ` (עברו ${secs} שניות)` : '') + `. אפשר להמשיך להשתמש באפליקציה בינתיים.` +
+          `<div class="msg-btns">${dropBtn(sym)}</div></div>`);
   CUR.poll = setTimeout(async () => {
     if (CUR.sym !== sym) return;
     let c = null;
     try { c = await loadCandles(sym, true); } catch (e) {}
     if (CUR.sym !== sym) return;
     if (!c) { waitForCandles(sym, n + 1); return; }
+    addToWatchlist(sym);
     hideMsg();
     drawMain(true);
     toast('הגרף של ' + sym + ' מוכן');
   }, 8000);
 }
 
-function showMsg(html) { const m = $('#chartMsg'); m.innerHTML = html; m.hidden = false; }
-function hideMsg() { $('#chartMsg').hidden = true; }
+function showMsg(html) { const m = $('#chartMsg'); m.innerHTML = html; m.hidden = false; setTools(false); }
+function hideMsg() { $('#chartMsg').hidden = true; setTools(true); }
+function setTools(on) {
+  document.querySelectorAll('.toolbar button').forEach(b => { b.disabled = !on; });
+}
 
 function ensureChart() {
   if (CUR.C) return;
@@ -1070,7 +1094,12 @@ function setRange(n) {
   CUR.range = n;
   store.set(K.range, n);
   const len = barsOf(CUR.sym).length;
-  if (CUR.C && len) CUR.C.chart.timeScale().setVisibleLogicalRange({ from: len - n, to: len + 5 });
+  if (CUR.C && len) {
+    // A chart with no width (its page hidden, e.g. rebuilt by a theme change)
+    // drops the range; apply it again when the chart is shown.
+    CUR.needRange = !$('#chart').clientWidth;
+    CUR.C.chart.timeScale().setVisibleLogicalRange({ from: len - n, to: len + 5 });
+  }
   document.querySelectorAll('#range button').forEach(b => b.classList.toggle('on', +b.dataset.n === n));
 }
 
@@ -1104,7 +1133,7 @@ function drawOverlays() {
   if (CUR.mode === 'setup' && CUR.S) {
     const S = CUR.S;
     [['entry', 'כניסה', C.T.entry], ['stop', 'סטופ', C.T.down], ['target', 'יעד', C.T.up]].forEach(([k, name, col]) => {
-      pills.push({ kind: k, name, p: S[k], line: addLine(C, S[k], col, '', 0, 2, true), drag: true });
+      pills.push({ kind: k, name, p: S[k], line: addLine(C, S[k], col, '', 0, 2, false), drag: true });
     });
   } else {
     openTrades().filter(t => t.s === sym).forEach(t => {
@@ -1119,10 +1148,10 @@ function drawOverlays() {
     });
   }
   (LINES[sym] || []).forEach(l => {
-    pills.push({ kind: 'user', id: l.id, p: l.p, line: addLine(C, l.p, C.T.ink, '', 0, 1, true), drag: true, del: true });
+    pills.push({ kind: 'user', id: l.id, p: l.p, line: addLine(C, l.p, C.T.ink, '', 0, 1, false), drag: true, del: true });
   });
   ALERTS.filter(a => a.s === sym).forEach(a => {
-    pills.push({ kind: 'alert', id: a.id, p: a.p, line: addLine(C, a.p, C.T.alert, '', 2, 1, true), drag: true, del: true });
+    pills.push({ kind: 'alert', id: a.id, p: a.p, line: addLine(C, a.p, C.T.alert, '', 2, 1, false), drag: true, del: true });
   });
   renderPills(pills);
   renderSetupPanel();
@@ -1249,7 +1278,7 @@ function commitPill(p) {
       const ref = priceOf(a.s);
       a.d = ref != null && a.p < ref ? 'below' : 'above';
       saveAlerts();
-      toast('ההתראה עודכנה ל-$' + fmt(a.p));
+      toast('ההתראה עודכנה ל-' + ltrT('$' + fmt(a.p)));
     }
   }
   CUR.C.candles.applyOptions({});      // re-run autoscale with the new prices
@@ -1285,7 +1314,9 @@ function addUserLine() {
 function addAlertLine() {
   if (!CUR.C || !CANDLES[CUR.sym]) return;
   const ref = priceOf(CUR.sym);
-  const p = midPrice();
+  // One ATR above the price: close enough to drag, and a typical breakout level.
+  const a = atr(barsOf(CUR.sym));
+  const p = ref != null && a ? r2(ref + a) : midPrice();
   ALERTS.push({ id: uid(), s: CUR.sym, p, d: ref != null && p < ref ? 'below' : 'above' });
   saveAlerts();
   drawOverlays();
@@ -1309,7 +1340,12 @@ function paintHead() {
   el.textContent = chg == null ? '' : pctFmt(chg, 2);
   el.className = 'chg ' + cls(chg);
   const last = n ? bars[n - 1] : null;
-  $('#cSub').textContent = !last ? '' : last.live ? 'מחיר חי · נר יומי בבנייה' : 'נר אחרון ' + heDate(last.time);
+  // "Live" only for a fresh Finnhub quote; the runner's prices can be 15 minutes behind.
+  const q = PX[sym];
+  const live = q && q.live && Date.now() - q.at < 120e3;
+  $('#cSub').textContent = !last ? ''
+    : (q ? (live ? 'מחיר חי' : 'מחיר מ-' + stamp(q.at)) : 'נר אחרון ' + heDate(last.time)) +
+      (last.live ? ' · נר יומי בבנייה' : '');
 }
 
 function paintLegend() {
@@ -1819,7 +1855,7 @@ function applyTrail(btn, id, p, k) {
   saveTrades();
   renderActive();
   haptic(12);
-  toast('הסטופ הוזז ל-' + usd(p) + (ghToken() ? ' · ההתראה עודכנה' : ''));
+  toast('הסטופ הוזז ל-' + ltrT(usd(p)) + (ghToken() ? ' · ההתראה עודכנה' : ''));
 }
 
 const TRAIL_HTML = {};
@@ -1884,8 +1920,7 @@ function paintActiveLive() {
     <div class="kpi"><div class="kpi-k">רווח פתוח</div><div class="kpi-v ${cls(pnl)}">${hasPnl ? signed(Math.round(pnl)).replace('.00', '') : '—'}</div></div>
     <div class="kpi"><div class="kpi-k">בסיכון${c.acct && risk ? ' · ' + fmt(risk / c.acct * 100, 1) + '%' : ''}</div>
       <div class="kpi-v ${risk ? 'down' : ''}">${sized ? (risk ? '−' + usd(Math.round(risk)).replace('.00', '') : 'מוגן') : '—'}</div></div>`;
-  $('#actStamp').textContent = PRICES_AT
-    ? 'מחירים מ-' + new Date(PRICES_AT).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
+  $('#actStamp').textContent = PRICES_AT ? 'מחירים מ-' + stamp(PRICES_AT) : '';
 }
 
 function setupCard(s) {
@@ -2119,7 +2154,7 @@ function toggleReview(id) {
 
 function reviewBars(t) {
   if (t.bars && t.bars.length) return unpack(t.bars);
-  return CANDLES[t.s] ? CANDLES[t.s].bars : null;
+  return CANDLES[t.s] ? barsOf(t.s) : null;   // with today's bar while it is being built
 }
 
 function excursion(t, bars) {
@@ -2158,7 +2193,11 @@ function reviewDetail(t) {
         <p class="hint">${caught != null && res.r > 0 ? `מימשת ${caught}% מהתנועה המקסימלית. ` : ''}${
           x.after >= 20 ? `ב-20 הימים אחרי היציאה המניה הגיעה עד ${ltr(pctFmt(x.afterHi))} ממחיר היציאה (שפל ${ltr(pctFmt(x.afterLo))}).`
           : x.after > 0 ? `${x.after} ימי מסחר מאז היציאה: עד ${ltr(pctFmt(x.afterHi))} ממחיר היציאה. התמונה תושלם אחרי 20.`
-          : 'הנתונים שאחרי היציאה יתווספו בימים הקרובים.'}</p>`;
+          : 'הנתונים שאחרי היציאה יתווספו בימים הקרובים.'}${
+          t.opened === t.closed ? ' בעסקה של יום אחד הנר היומי כולל גם את התנועה שלפני הכניסה ואחרי היציאה, אז השיא והשפל הם הערכה.' : ''}</p>`;
+    } else {
+      ex = `<p class="hint">השיא לטובה והשפל נגדך יופיעו כשיהיה נר יומי ל-${heDate(t.opened)}${
+        t.closed && t.closed !== t.opened ? '–' + heDate(t.closed) : ''}. השרת מוסיף אותו אחרי סגירת המסחר.</p>`;
     }
   }
   const last = t.stops && t.stops.length ? t.stops[t.stops.length - 1].p : t.stop;
@@ -2260,7 +2299,7 @@ const ghHeaders = token => ({
 });
 function ghError(status) {
   const m = status === 401 ? 'הטוקן לא תקף או שפג תוקפו'
-    : status === 403 ? 'לטוקן אין הרשאת כתיבה (Contents: Read and write)'
+    : status === 403 ? 'לטוקן אין הרשאת כתיבה (' + ltrT('Contents: Read and write') + ')'
     : status === 404 ? 'ה-repo לא נמצא — ודא שהטוקן משויך ל-Stocksapp'
     : status === 409 ? 'הקובץ השתנה בינתיים'
     : 'שגיאה מ-GitHub (' + status + ')';
@@ -2370,7 +2409,7 @@ function renderGh() {
   const box = $('#ghBox');
   if (!ghToken()) {
     box.innerHTML = `<p class="hint">החיבור שולח את ההתראות לשרת, שמעביר אותן ל-ntfy, ומבקש ממנו נרות למניות חדשות.
-      צריך טוקן מסוג fine-grained עם הרשאת <b>Contents: Read and write</b> ל-repo של האפליקציה.</p>
+      צריך טוקן מסוג fine-grained עם הרשאת ${ltr('<b>Contents: Read and write</b>')} ל-repo של האפליקציה.</p>
       <div class="frow"><label class="fld"><span>טוקן</span>
         <input id="ghTok" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label></div>
       <div class="fld-err" id="ghErr"></div>
@@ -2447,7 +2486,13 @@ function goTab(name, focusId, fromHistory) {
   if (name === 'active') renderActive();
   if (name === 'review') renderReview();
   if (name === 'settings') renderSettings();
-  if (name === 'chart') { renderWatchlist(); requestAnimationFrame(layoutPills); }
+  if (name === 'chart') {
+    renderWatchlist();
+    requestAnimationFrame(() => {
+      if (CUR.needRange && !$('#chartBox').hidden && CANDLES[CUR.sym]) setRange(CUR.range);
+      layoutPills();
+    });
+  }
   if (focusId) {
     requestAnimationFrame(() => {
       const el = document.getElementById(focusId);
