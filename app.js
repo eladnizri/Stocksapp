@@ -1640,7 +1640,7 @@ const LOGO_MISS = new Set();
 const LOGO_DARK = new Map();          // sym -> the logo is white on clear, so it needs a dark disc
 function logoHtml(sym, size) {
   return `<span class="mono ${size || ''}${LOGO_DARK.get(sym) ? ' logo-dark' : ''}" style="--h:${monoHue(sym)}" aria-hidden="true">${esc(sym[0])}` +
-    (LOGO_MISS.has(sym) ? '' : `<img src="data/logos/${encodeURIComponent(sym)}.png" alt="" decoding="async" ` +
+    (LOGO_MISS.has(sym) ? '' : `<img src="data/logos/${encodeURIComponent(sym)}.png" alt="" ` +
       `onload="logoLoad(this, '${esc(sym)}')" onerror="logoMiss(this, '${esc(sym)}')">`) + '</span>';
 }
 function logoMiss(img, sym) { LOGO_MISS.add(sym); img.remove(); }

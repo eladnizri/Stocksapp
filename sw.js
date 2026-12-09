@@ -9,7 +9,7 @@
  * receives, and a VERSION bumped on every build is a prompt shown for a
  * deploy that changed nothing.
  */
-const VERSION = "1ee09883f7";
+const VERSION = "7bea6ada50";
 const CACHE = "swings-" + VERSION;
 
 /* Only files that certainly exist. cache.addAll is all-or-nothing: one 404
@@ -74,6 +74,22 @@ self.addEventListener("fetch", (e) => {
      Pages every project of an account shares one origin, so an origin-wide
      check would have this worker answering for the account's other sites. */
   if (!req.url.startsWith(self.registration.scope)) return;
+
+  /* Logos change about never, so they come from the cache at once and are
+     refreshed behind it; network-first here meant a round trip per logo on
+     every launch, with the letter showing until each one arrived. */
+  if (req.url.includes("/data/logos/")) {
+    const fresh = fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(cacheKey(req), copy)).catch(() => {});
+      }
+      return res;
+    });
+    e.respondWith(caches.match(cacheKey(req)).then((hit) => hit || fresh));
+    e.waitUntil(fresh.catch(() => {}));
+    return;
+  }
 
   // Network first: an update is picked up the moment there is a connection,
   // and the cache is only ever the fallback.
