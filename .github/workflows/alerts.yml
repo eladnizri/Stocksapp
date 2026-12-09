@@ -123,3 +123,12 @@ jobs:
         run: |
           python scripts/build_candles.py --earnings
           scripts/push_data.sh "Update earnings dates"
+
+      # Logos are fetched once per symbol and kept, so this is a no-op on
+      # almost every run.
+      - name: Logos
+        if: ${{ !inputs.probe && !inputs.dry_run }}
+        continue-on-error: true
+        run: |
+          python scripts/build_logos.py
+          scripts/push_data.sh "Update logos"

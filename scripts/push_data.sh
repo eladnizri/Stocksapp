@@ -3,7 +3,7 @@
 set -u
 git config user.name  'github-actions[bot]'
 git config user.email 'github-actions[bot]@users.noreply.github.com'
-git add data/alert_state.json data/tickers.json data/candles
+git add data/alert_state.json data/tickers.json data/candles data/logos
 if git diff --staged --quiet; then
   echo "nothing to commit"
   exit 0

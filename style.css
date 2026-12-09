@@ -36,7 +36,7 @@
   --r-inner: 4px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px;
   --tab-h: 64px;
-  --font: -apple-system, BlinkMacSystemFont, 'Rubik', system-ui, 'Segoe UI', sans-serif;
+  --font: 'Rubik', system-ui, -apple-system, 'Segoe UI', sans-serif;
   color-scheme: light;
 }
 
@@ -999,3 +999,11 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .toast { bottom: calc(var(--tab-h) + var(--bar-b) + 12px); }
 /* Sticky offsets count from inside the page's bottom padding. */
 .cta-bar { bottom: -20px; }   /* page padding is bar + 32px; this leaves 12px */
+
+/* Logos sit on a white disc in both themes, like TradingView's. */
+.mono { position: relative; overflow: hidden; }
+.mono img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; padding: 12%; background: #fff; border-radius: 50%;
+  border: 1px solid var(--line);
+}

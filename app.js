@@ -767,7 +767,7 @@ function wlMain(sym) {
   const pts = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v));
   const chg = none ? '' : ch == null ? '<span class="wl-chg sk"></span>'
     : `<div class="wl-chg ${cls(ch.pct)}">${pctFmt(ch.pct, 2)}&ensp;${pts(ch.abs)}</div>`;
-  return `<span class="mono lg" style="--h:${monoHue(sym)}" aria-hidden="true">${esc(sym[0])}</span>` +
+  return logoHtml(sym, 'lg') +
     `<div class="wl-l"><div class="wl-sym">${esc(sym)}</div>${st ? `<div class="wl-st">${st}</div>` : ''}</div>` +
     `<button class="wl-x" type="button" tabindex="-1" aria-hidden="true" title="הסר מהרשימה">✕</button>` +
     `<div class="wl-r">${none ? '<div class="wl-price">—</div>' : p == null ? '<span class="wl-price sk"></span>'
@@ -1633,6 +1633,16 @@ function renderActive() {
 const BELL = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
 function monoHue(sym) { let h = 0; for (const c of sym) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 
+/* The company logo the runner saved to data/logos, over a letter circle that
+   stays when there is none. A miss is remembered so repaints don't refetch. */
+const LOGO_MISS = new Set();
+function logoHtml(sym, size) {
+  return `<span class="mono ${size || ''}" style="--h:${monoHue(sym)}" aria-hidden="true">${esc(sym[0])}` +
+    (LOGO_MISS.has(sym) ? '' : `<img src="data/logos/${encodeURIComponent(sym)}.png" alt="" decoding="async" ` +
+      `onerror="logoMiss(this, '${esc(sym)}')">`) + '</span>';
+}
+function logoMiss(img, sym) { LOGO_MISS.add(sym); img.remove(); }
+
 function tileHtml(k, o) {
   return `<button class="tile" type="button" data-tile="${k}${o.id}" onclick="openDetail('${k}', ${o.id})">${tileInner(k, o)}</button>`;
 }
@@ -1658,7 +1668,7 @@ function tileInner(k, o) {
   }
   const er = erDays(CANDLES[o.s] && CANDLES[o.s].er);
   if (er != null && er <= 7) flag = '<span class="tile-flag warn">דוח ' + erWhen(er) + '</span>' + flag;
-  return `<span class="tile-h"><span class="mono" style="--h:${monoHue(o.s)}" aria-hidden="true">${esc(o.s[0])}</span>` +
+  return `<span class="tile-h">${logoHtml(o.s)}` +
       `<span class="tile-sym">${esc(o.s)}</span>${flag}</span>` +
     `<span class="tile-px">${p == null ? '<span class="sk" style="width:72px;height:20px"></span>' : '<small>USD</small> ' + fmt(p)}</span>` +
     `<span class="tile-ch ${tone}">${line || '&nbsp;'}</span>` +
