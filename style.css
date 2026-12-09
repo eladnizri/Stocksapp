@@ -2,36 +2,36 @@
    Light is the base; dark applies when the phone asks for it or when
    forced in settings. Charts read the same tokens from JS. */
 :root {
-  --bg: #eef3f5;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f2f6f8;
-  --surface-3: #e7eef1;
-  --line: rgba(14, 38, 48, .065);
-  --line-strong: rgba(14, 38, 48, .18);
-  --grid: rgba(14, 38, 48, .05);
-  --ink: #0d1b21;
-  --ink-2: #44575f;
-  --muted: #5a6a72;
-  --toast-act: #3ccfc6;
-  --bar-glass: rgba(238, 243, 245, .78);
-  --primary: #067470;
+  --surface-2: #f0f3fa;
+  --surface-3: #e0e3eb;
+  --line: rgba(19, 23, 34, .09);
+  --line-strong: rgba(19, 23, 34, .2);
+  --grid: rgba(19, 23, 34, .05);
+  --ink: #131722;
+  --ink-2: #434651;
+  --muted: #787b86;
+  --toast-act: #82a6ff;
+  --bar-glass: rgba(255, 255, 255, .8);
+  --primary: #131722;
   --primary-ink: #ffffff;
-  --primary-soft: rgba(11, 158, 152, .12);
-  --gain: #12854f;
-  --gain-soft: rgba(20, 150, 90, .12);
-  --loss: #cc3b37;
-  --loss-soft: rgba(212, 67, 63, .11);
-  --warn: #8a5a00;
-  --warn-soft: rgba(201, 138, 18, .14);
-  --entry: #1f6fd6;
-  --alert-line: #c88a00;
+  --primary-soft: #f0f3fa;
+  --gain: #089981;
+  --gain-soft: rgba(8, 153, 129, .1);
+  --loss: #f23645;
+  --loss-soft: rgba(242, 54, 69, .09);
+  --warn: #a35f00;
+  --warn-soft: rgba(255, 152, 0, .13);
+  --entry: #2962ff;
+  --alert-line: #ff9800;
   --pill-ink: #ffffff;
   --ma1: #0b9e98;
   --ma2: #d98a1c;
   --ma3: #8a63d2;
-  --vol-up: rgba(20, 150, 90, .22);
-  --vol-down: rgba(212, 67, 63, .22);
-  --shadow: 0 1px 2px rgba(13, 27, 33, .04), 0 6px 20px rgba(13, 27, 33, .035);
+  --vol-up: rgba(8, 153, 129, .25);
+  --vol-down: rgba(242, 54, 69, .25);
+  --shadow: 0 1px 2px rgba(19, 23, 34, .04);
   --r: 18px;
   --r-inner: 4px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px;
@@ -42,77 +42,77 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0b141a;
-    --surface: #121f27;
-    --surface-2: #17262f;
-    --surface-3: #1d2f39;
-    --line: rgba(190, 225, 235, .06);
-    --line-strong: rgba(190, 225, 235, .16);
-    --grid: rgba(190, 225, 235, .045);
-    --ink: #e7f0f2;
-    --ink-2: #a2b5bc;
-    --muted: #7d929b;
-    --toast-act: #067470;
-    --bar-glass: rgba(11, 20, 26, .72);
-    --primary: #3ccfc6;
-    --primary-ink: #04201f;
-    --primary-soft: rgba(60, 207, 198, .14);
-    --gain: #5be08a;
-    --gain-soft: rgba(91, 224, 138, .12);
-    --loss: #ff6b6b;
-    --loss-soft: rgba(255, 107, 107, .12);
-    --warn: #f2b84b;
-    --warn-soft: rgba(242, 184, 75, .13);
-    --entry: #5aa6ff;
-    --alert-line: #f2b84b;
-    --pill-ink: #06141c;
+    --bg: #0f0f0f;
+    --surface: #141414;
+    --surface-2: #1f2023;
+    --surface-3: #2a2b30;
+    --line: rgba(255, 255, 255, .08);
+    --line-strong: rgba(255, 255, 255, .18);
+    --grid: rgba(255, 255, 255, .05);
+    --ink: #f2f3f5;
+    --ink-2: #b2b5be;
+    --muted: #8a8d96;
+    --toast-act: #2962ff;
+    --bar-glass: rgba(22, 22, 24, .72);
+    --primary: #f2f3f5;
+    --primary-ink: #0f0f0f;
+    --primary-soft: #1f2023;
+    --gain: #22ab94;
+    --gain-soft: rgba(34, 171, 148, .13);
+    --loss: #f7525f;
+    --loss-soft: rgba(247, 82, 95, .12);
+    --warn: #ffa726;
+    --warn-soft: rgba(255, 167, 38, .13);
+    --entry: #5b8cff;
+    --alert-line: #ffa726;
+    --pill-ink: #0f0f0f;
     --ma1: #3ccfc6;
     --ma2: #f2a54b;
     --ma3: #a98bff;
-    --vol-up: rgba(91, 224, 138, .2);
-    --vol-down: rgba(255, 107, 107, .2);
-    --shadow: 0 1px 2px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .03);
+    --vol-up: rgba(34, 171, 148, .25);
+    --vol-down: rgba(247, 82, 95, .25);
+    --shadow: none;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0b141a;
-  --surface: #121f27;
-  --surface-2: #17262f;
-  --surface-3: #1d2f39;
-  --line: rgba(190, 225, 235, .06);
-  --line-strong: rgba(190, 225, 235, .16);
-  --grid: rgba(190, 225, 235, .045);
-  --ink: #e7f0f2;
-  --ink-2: #a2b5bc;
-  --muted: #7d929b;
-  --toast-act: #067470;
-  --bar-glass: rgba(11, 20, 26, .72);
-  --primary: #3ccfc6;
-  --primary-ink: #04201f;
-  --primary-soft: rgba(60, 207, 198, .14);
-  --gain: #5be08a;
-  --gain-soft: rgba(91, 224, 138, .12);
-  --loss: #ff6b6b;
-  --loss-soft: rgba(255, 107, 107, .12);
-  --warn: #f2b84b;
-  --warn-soft: rgba(242, 184, 75, .13);
-  --entry: #5aa6ff;
-  --alert-line: #f2b84b;
-  --pill-ink: #06141c;
+  --bg: #0f0f0f;
+  --surface: #141414;
+  --surface-2: #1f2023;
+  --surface-3: #2a2b30;
+  --line: rgba(255, 255, 255, .08);
+  --line-strong: rgba(255, 255, 255, .18);
+  --grid: rgba(255, 255, 255, .05);
+  --ink: #f2f3f5;
+  --ink-2: #b2b5be;
+  --muted: #8a8d96;
+  --toast-act: #2962ff;
+  --bar-glass: rgba(22, 22, 24, .72);
+  --primary: #f2f3f5;
+  --primary-ink: #0f0f0f;
+  --primary-soft: #1f2023;
+  --gain: #22ab94;
+  --gain-soft: rgba(34, 171, 148, .13);
+  --loss: #f7525f;
+  --loss-soft: rgba(247, 82, 95, .12);
+  --warn: #ffa726;
+  --warn-soft: rgba(255, 167, 38, .13);
+  --entry: #5b8cff;
+  --alert-line: #ffa726;
+  --pill-ink: #0f0f0f;
   --ma1: #3ccfc6;
   --ma2: #f2a54b;
   --ma3: #a98bff;
-  --vol-up: rgba(91, 224, 138, .2);
-  --vol-down: rgba(255, 107, 107, .2);
-  --shadow: 0 1px 2px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .03);
+  --vol-up: rgba(34, 171, 148, .25);
+  --vol-down: rgba(247, 82, 95, .25);
+  --shadow: none;
   color-scheme: dark;
 }
 
 /* ---------------------------------------------------------------- base */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-html { background: var(--surface); }
+html { background: var(--bg); }
 /* WebKit colors any native area outside the web view (the home-screen
    gap below) from body's background, falling back to html's. Keep body
    transparent so that area matches the tab bar, and paint the page
@@ -805,7 +805,7 @@ button { cursor: pointer; }
 .tile-spark { position: relative; display: block; height: 56px; margin: 8px -14px 0; color: var(--muted); }
 .tile-spark.up { color: var(--gain); }
 .tile-spark.down { color: var(--loss); }
-.tile-spark.setup { color: var(--primary); }
+.tile-spark.setup { color: var(--entry); }
 .tile-spark svg { width: 100%; height: 100%; display: block; }
 .tile-spark polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .tile-spark .lvl { stroke: var(--entry); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; vector-effect: non-scaling-stroke; }
@@ -927,3 +927,75 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .toast { font-weight: 500; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mono { background: hsl(var(--h) 35% 22%); color: hsl(var(--h) 60% 78%); } }
 :root[data-theme="dark"] .mono { background: hsl(var(--h) 35% 22%); color: hsl(var(--h) 60% 78%); }
+
+/* ================================================================ TradingView layer
+   White, flat surfaces separated by hairlines and space rather than shadows;
+   black capsules for what is selected; color only for gains and losses; a
+   floating glass tab bar. */
+:root { --bar-b: max(10px, calc(var(--safe-b) - 4px)); }
+
+.card, .kpi, .tile, .search, .chart-wrap, .wl { box-shadow: none; }
+.card { border: 1px solid var(--line); border-radius: 16px; }
+.kpi { background: var(--surface-2); border: 0; border-radius: 14px; }
+.tile { border: 1px solid var(--line); border-radius: 16px; }
+.chart-wrap { border: 1px solid var(--line); border-radius: 16px; }
+.search { background: var(--surface-2); border: 0; border-radius: 999px; padding: 4px; padding-inline-start: 16px; }
+.sec { font-size: .9375rem; font-weight: 500; color: var(--ink-2); }
+
+/* Buttons and chips: capsules. Filled black for the main action, light gray
+   for the rest. */
+.btn, .btns .btn, .btn.sm { border-radius: 999px; }
+.btn.tinted, .btn.ghost { background: var(--surface-2); color: var(--ink); }
+.chip { background: var(--surface-2); border: 0; color: var(--ink); font-weight: 500; }
+.chip.on { background: var(--primary); color: var(--primary-ink); }
+.chip.sug { background: var(--surface-2); color: var(--ink); }
+.seg { background: none; border: 0; padding: 0; gap: 6px; }
+.seg button { border-radius: 999px; padding: 0 16px; color: var(--ink-2); font-weight: 500; }
+.seg button.on { background: var(--primary); color: var(--primary-ink); box-shadow: none; }
+.tool { border-radius: 999px; background: var(--surface-2); }
+.tool.on { background: var(--primary); color: var(--primary-ink); }
+.wl-back {
+  width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%;
+  border: 1px solid var(--line); color: var(--ink);
+}
+
+/* Watchlist rows, edge to edge: logo, symbol and status; price over change. */
+.wl { background: none; border-radius: 0; margin-top: 12px; }
+.wl-main { min-height: 68px; padding: 12px 0; gap: 12px; background: var(--bg); }
+.wl-main:active { background: var(--surface-2); }
+.wl-row + .wl-row .wl-main::before { left: 0; right: 0; }
+.mono.lg { width: 40px; height: 40px; font-size: 1rem; }
+.wl-sym { font-size: 1.0625rem; font-weight: 600; }
+.wl-st { font-size: .875rem; }
+.wl-r { gap: 2px; min-width: 0; }
+.wl-price { font-size: 1.0625rem; font-weight: 500; }
+.wl-chg, .wl-chg.up, .wl-chg.down {
+  background: none; height: auto; min-width: 0; padding: 0; border-radius: 0;
+  font-size: .875rem; font-weight: 500; color: var(--muted); white-space: nowrap;
+}
+.wl-chg.up { color: var(--gain); }
+.wl-chg.down { color: var(--loss); }
+.wl-chg::after { display: none; }
+.wl-chg.sk { width: 96px; height: 16px; border-radius: 4px; }
+
+/* Floating tab bar: pages run under it; the selected tab sits in a pill. */
+.app { bottom: 0; }
+.page { padding-bottom: calc(var(--tab-h) + var(--bar-b) + 32px); }
+.tabbar {
+  left: 16px; right: 16px; bottom: var(--bar-b); max-width: 480px; margin: 0 auto;
+  height: var(--tab-h); padding: 6px; border: 0; border-radius: 999px;
+  background: var(--bar-glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: inset 0 0 0 1px var(--line), 0 10px 30px rgba(19, 23, 34, .12), 0 1px 3px rgba(19, 23, 34, .06);
+  justify-content: space-between;
+}
+.tab { max-width: none; border-radius: 999px; z-index: 1; color: var(--ink-2); gap: 2px; }
+.tab.on { color: var(--ink); }
+.tab .dot { border-color: transparent; }
+.tab-ind {
+  top: 6px; bottom: 6px; height: auto; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.toast { bottom: calc(var(--tab-h) + var(--bar-b) + 12px); }
+/* Sticky offsets count from inside the page's bottom padding. */
+.cta-bar { bottom: -20px; }   /* page padding is bar + 32px; this leaves 12px */

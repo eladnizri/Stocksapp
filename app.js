@@ -13,7 +13,7 @@ const $ = (s, r = document) => r.querySelector(s);
 
 const K = {
   setups: 'sw_setups', trades: 'sw_trades', alerts: 'sw_alerts',
-  lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme', watchlist: 'sw_watchlist', wlmode: 'sw_wlmode',
+  lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme', watchlist: 'sw_watchlist',
   range: 'sw_range', rsi: 'sw_rsi', dirty: 'sw_dirty', synced: 'sw_synced',
   // Carried over from the previous app: the token, the risk settings, the key.
   risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api'
@@ -732,23 +732,8 @@ function backToList() {
 /* ---- Watchlist rows, after the Apple Stocks list: symbol and status on one
    side, a month sparkline in the middle, price and a change capsule that
    flips between % and $ on the other. */
-let WL_MODE = store.get(K.wlmode, 'pct');
 const WL_TRY = {};
 const WL_NONE = {};            // the runner has no bars for these yet
-
-function sparkSvg(sym) {
-  const bars = barsOf(sym).slice(-22);
-  if (bars.length < 2) return `<span class="wl-spark${WL_NONE[sym] ? '' : ' sk'}" aria-hidden="true"></span>`;
-  const v = bars.map(b => b.close);
-  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
-  const pts = v.map((c, i) => (i / (v.length - 1) * 64).toFixed(1) + ',' + (26 - (c - lo) / span * 24).toFixed(1));
-  const base = (26 - (v[0] - lo) / span * 24).toFixed(1);
-  const dir = v.at(-1) >= v[0] ? 'up' : 'down';
-  return `<svg class="wl-spark ${dir}" viewBox="0 0 64 28" preserveAspectRatio="none" aria-hidden="true">` +
-    `<line x1="0" x2="64" y1="${base}" y2="${base}" class="base"/>` +
-    `<polygon points="0,28 ${pts.join(' ')} 64,28" class="area"/>` +
-    `<polyline points="${pts.join(' ')}"/></svg>`;
-}
 
 function wlStatus(sym) {
   const out = [];
@@ -772,16 +757,18 @@ function wlStatus(sym) {
   return out.join(' · ');
 }
 
+/* A row as in TradingView's list: logo, symbol and a status line on one side;
+   price over the day's change in % and points on the other. */
 function wlMain(sym) {
   const p = priceOf(sym);
   const ch = dayChange(sym);
   const none = WL_NONE[sym] && p == null;
   const st = none ? 'הנתונים יגיעו בעדכון הבא' : wlStatus(sym);
+  const pts = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v));
   const chg = none ? '' : ch == null ? '<span class="wl-chg sk"></span>'
-    : `<button class="wl-chg ${ch.pct >= 0 ? 'up' : 'down'}" type="button" aria-label="החלף בין אחוז לדולר">` +
-      (WL_MODE === 'abs' ? signed(ch.abs) : pctFmt(ch.pct, 2)) + '</button>';
-  return `<div class="wl-l"><div class="wl-sym">${esc(sym)}</div>${st ? `<div class="wl-st">${st}</div>` : ''}</div>` +
-    (none ? '' : sparkSvg(sym)) +
+    : `<div class="wl-chg ${cls(ch.pct)}">${pctFmt(ch.pct, 2)}&ensp;${pts(ch.abs)}</div>`;
+  return `<span class="mono lg" style="--h:${monoHue(sym)}" aria-hidden="true">${esc(sym[0])}</span>` +
+    `<div class="wl-l"><div class="wl-sym">${esc(sym)}</div>${st ? `<div class="wl-st">${st}</div>` : ''}</div>` +
     `<button class="wl-x" type="button" tabindex="-1" aria-hidden="true" title="הסר מהרשימה">✕</button>` +
     `<div class="wl-r">${none ? '<div class="wl-price">—</div>' : p == null ? '<span class="wl-price sk"></span>'
       : `<div class="wl-price">${fmt(p)}</div>`}${chg}</div>`;
@@ -921,13 +908,6 @@ function initWatchlist() {
     if (!row) return;
     if (e.target.closest('.wl-act, .wl-x')) { removeFromWatchlist(row.dataset.sym); return; }
     if (OPEN_ROW) { closeSwipe(); return; }
-    if (e.target.closest('.wl-chg')) {
-      WL_MODE = WL_MODE === 'pct' ? 'abs' : 'pct';
-      store.set(K.wlmode, WL_MODE);
-      haptic(6);
-      paintWatchlist();
-      return;
-    }
     openSymbol(row.dataset.sym);
   });
   el.addEventListener('keydown', e => {
@@ -2643,7 +2623,7 @@ function moveTabInd(name) {
   if (!ind || !btn) return;
   const bar = btn.parentElement.getBoundingClientRect();
   const b = btn.getBoundingClientRect();
-  const w = Math.min(b.width - 16, 40);
+  const w = b.width;
   ind.style.width = w + 'px';
   ind.style.transform = 'translateX(' + (b.left - bar.left + (b.width - w) / 2) + 'px)';
 }
