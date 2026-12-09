@@ -3001,6 +3001,7 @@ function boot() {
   loadFinnhub();
   startPolling();
   if (SETUPS_OFF) { SETUPS.forEach(s => { s.alert = true; }); saveSetups(); }
+  queueSync();   // a build that adds fields to the payload sends them without waiting for an edit
   if (ghToken() && store.get(K.dirty, false)) syncNow();
 }
 
