@@ -1636,12 +1636,34 @@ function monoHue(sym) { let h = 0; for (const c of sym) h = (h * 31 + c.charCode
 /* The company logo the runner saved to data/logos, over a letter circle that
    stays when there is none. A miss is remembered so repaints don't refetch. */
 const LOGO_MISS = new Set();
+const LOGO_DARK = new Map();          // sym -> the logo is white on clear, so it needs a dark disc
 function logoHtml(sym, size) {
-  return `<span class="mono ${size || ''}" style="--h:${monoHue(sym)}" aria-hidden="true">${esc(sym[0])}` +
+  return `<span class="mono ${size || ''}${LOGO_DARK.get(sym) ? ' logo-dark' : ''}" style="--h:${monoHue(sym)}" aria-hidden="true">${esc(sym[0])}` +
     (LOGO_MISS.has(sym) ? '' : `<img src="data/logos/${encodeURIComponent(sym)}.png" alt="" decoding="async" ` +
-      `onerror="logoMiss(this, '${esc(sym)}')">`) + '</span>';
+      `onload="logoLoad(this, '${esc(sym)}')" onerror="logoMiss(this, '${esc(sym)}')">`) + '</span>';
 }
 function logoMiss(img, sym) { LOGO_MISS.add(sym); img.remove(); }
+/* Once per symbol: a logo with a clear background whose visible pixels are
+   nearly all white would vanish on the white disc. */
+function logoLoad(img, sym) {
+  if (LOGO_DARK.has(sym)) return;
+  let dark = false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 24;
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0, 24, 24);
+    const d = x.getImageData(0, 0, 24, 24).data;
+    let shown = 0, clear = 0, lum = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 32) { clear++; continue; }
+      if (d[i + 3] > 128) { shown++; lum += d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114; }
+    }
+    dark = clear > 576 * .2 && shown > 0 && lum / shown > 225;
+  } catch (e) {}
+  LOGO_DARK.set(sym, dark);
+  if (dark) img.parentNode.classList.add('logo-dark');
+}
 
 function tileHtml(k, o) {
   return `<button class="tile" type="button" data-tile="${k}${o.id}" onclick="openDetail('${k}', ${o.id})">${tileInner(k, o)}</button>`;
