@@ -767,6 +767,8 @@ function wlStatus(sym) {
   }
   const er = erDays(CANDLES[sym] && CANDLES[sym].er);
   if (er != null && er <= 14) out.push('<span class="warn-t">דוחות ' + erWhen(er) + '</span>');
+  const al = ALERTS.filter(a => a.s === sym);
+  if (al.length) out.push('<span class="bell-t">' + BELL + al.map(a => ltr(usd(a.p))).join(', ') + '</span>');
   return out.join(' · ');
 }
 
@@ -798,6 +800,7 @@ function renderWatchlist() {
     </div>`).join('');
   el.querySelectorAll('.wl-row').forEach(r => { r.dataset.p = priceOf(r.dataset.sym) ?? ''; });
   paintMarket();
+  renderAlertList();
   // Rows without bars yet: fetch them, at most once a minute per symbol.
   WATCHLIST.forEach(sym => {
     if (CANDLES[sym] || CANDLE_REQ[sym] || Date.now() - (WL_TRY[sym] || 0) < 60e3) return;
@@ -1609,23 +1612,159 @@ function destroyMinis(prefix) {
   }
 }
 
+/* Trades closest to their stop first, then setups closest to their entry:
+   what may need a decision soonest is at the top. */
+function stopRoom(t) {
+  const p = priceOf(t.s);
+  return p == null ? Infinity : (p - t.stop) / riskPS(t);
+}
+function entryGap(s) {
+  const p = priceOf(s.s);
+  if (p == null) return Infinity;
+  const hit = s.dir === 'below' ? p <= s.entry : p >= s.entry;
+  return hit ? -1 : Math.abs(s.entry / p - 1);
+}
+
 function renderActive() {
   destroyMinis('a');
   for (const k in TRAIL_HTML) delete TRAIL_HTML[k];   // the cards below are new DOM
-  const open = openTrades();
-  $('#tradesList').innerHTML = open.length ? open.map(tradeCard).join('')
+  const open = openTrades().slice().sort((a, b) => stopRoom(a) - stopRoom(b));
+  const setups = SETUPS.slice().sort((a, b) => entryGap(a) - entryGap(b));
+  $('#tradesList').innerHTML = open.length ? '<div class="tiles">' + open.map(t => tileHtml('t', t)).join('') + '</div>'
     : '<div class="empty-card">אין עסקאות פתוחות.<br>כשתיכנס לסטאפ, העסקה תופיע כאן עם המלצות לסטופ נגרר.</div>';
-  $('#setupsList').innerHTML = SETUPS.length ? SETUPS.map(setupCard).join('')
+  $('#setupsList').innerHTML = setups.length ? '<div class="tiles">' + setups.map(s => tileHtml('s', s)).join('') + '</div>'
     : `<div class="empty-card">אין סטאפים ממתינים.
-         <button class="btn ghost" onclick="goTab('chart'); $('#q').focus()">בנה סטאפ על הגרף</button></div>`;
-  renderAlertList();
-  open.forEach(t => mountMini('at' + t.id, t.s, { trade: t }));
-  SETUPS.forEach(s => mountMini('as' + s.id, s.s, { setup: s }));
+         <button class="btn tinted" onclick="goTab('chart'); $('#q').focus()">בנה סטאפ על הגרף</button></div>`;
+  renderSheet();
   paintActiveLive();
+  // Tiles draw from the daily bars; fetch any not loaded yet.
+  [...new Set([...open, ...setups].map(o => o.s))].forEach(sym => {
+    if (!CANDLES[sym]) loadCandles(sym).then(c => { if (c) paintActiveLive(); }).catch(() => {});
+  });
 }
 
+/* ---- Tiles, after the Stocks widget: symbol, price, where it stands, and a
+   month of closes with the entry level dashed across it. */
+const BELL = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
+function monoHue(sym) { let h = 0; for (const c of sym) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+
+function tileHtml(k, o) {
+  return `<button class="tile" type="button" data-tile="${k}${o.id}" onclick="openDetail('${k}', ${o.id})">${tileInner(k, o)}</button>`;
+}
+
+function tileInner(k, o) {
+  const p = priceOf(o.s);
+  let line = '', tone = '', flag = '';
+  if (k === 't') {
+    const n = tradeNow(o);
+    if (n.p != null) {
+      tone = cls(n.r);
+      line = ltr(rFmt(n.r)) + (n.total != null ? ' <small>' + ltr(signed(n.total)) + '</small>' : '');
+      if (n.p <= o.stop) flag = '<span class="tile-flag bad" title="מתחת לסטופ">!</span>';
+      else if (o.stop >= o.entry) flag = '<span class="tile-flag ok">מוגנת</span>';
+    }
+  } else {
+    tone = 'setup';
+    if (p != null) {
+      const hit = o.dir === 'below' ? p <= o.entry : p >= o.entry;
+      line = hit ? '<span class="warn-t">הגיע לכניסה</span>' : ltr(pctFmt((o.entry / p - 1) * 100)) + ' לכניסה';
+    }
+    if (o.alert) flag = '<span class="tile-flag" title="התראה פעילה">' + BELL + '</span>';
+  }
+  const er = erDays(CANDLES[o.s] && CANDLES[o.s].er);
+  if (er != null && er <= 7) flag = '<span class="tile-flag warn">דוח ' + erWhen(er) + '</span>' + flag;
+  return `<span class="tile-h"><span class="mono" style="--h:${monoHue(o.s)}" aria-hidden="true">${esc(o.s[0])}</span>` +
+      `<span class="tile-sym">${esc(o.s)}</span>${flag}</span>` +
+    `<span class="tile-px">${p == null ? '<span class="sk" style="width:72px;height:20px"></span>' : '<small>USD</small> ' + fmt(p)}</span>` +
+    `<span class="tile-ch ${tone}">${line || '&nbsp;'}</span>` +
+    tileSpark(k, o, tone);
+}
+
+function tileSpark(k, o, tone) {
+  const v = barsOf(o.s).slice(-30).map(b => b.close);
+  if (v.length < 2) return '<span class="tile-spark"><span class="sk"></span></span>';
+  const lo = Math.min(...v, o.entry), hi = Math.max(...v, o.entry), span = hi - lo || 1;
+  const H = 48, X = 94;
+  const y = c => (4 + (1 - (c - lo) / span) * (H - 8)).toFixed(1);
+  const pts = v.map((c, i) => (i / (v.length - 1) * X).toFixed(1) + ',' + y(c)).join(' ');
+  const gid = 'g' + k + o.id;
+  return `<span class="tile-spark ${tone}"><svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" aria-hidden="true">` +
+    `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/>` +
+    `<stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>` +
+    `<line class="lvl" x1="0" x2="100" y1="${y(o.entry)}" y2="${y(o.entry)}"/>` +
+    `<polygon fill="url(#${gid})" points="0,${H} ${pts} ${X},${H}"/><polyline points="${pts}"/></svg>` +
+    `<i class="dot" style="left:${X}%;top:${(y(v.at(-1)) / H * 100).toFixed(1)}%"></i></span>`;
+}
+
+/* ---- The full card, in a sheet over the tiles. */
+let DETAIL = null;                       // {k: 't' | 's', id}
+function renderSheet() {
+  if (!DETAIL) return;
+  const o = DETAIL.k === 't' ? openTrades().find(t => t.id === DETAIL.id) : findSetup(DETAIL.id);
+  if (!o) { closeDetail(); return; }
+  $('#sheetBody').innerHTML = DETAIL.k === 't' ? tradeCard(o) : setupCard(o);
+  $('#sheetCard').setAttribute('aria-label', o.s);
+  mountMini((DETAIL.k === 't' ? 'at' : 'as') + o.id, o.s, DETAIL.k === 't' ? { trade: o } : { setup: o });
+}
+function openDetail(k, id) {
+  DETAIL = { k, id };
+  const sh = $('#sheet');
+  sh.hidden = false;
+  $('#sheetCard').style.transform = '';
+  renderSheet();
+  paintActiveLive();
+  requestAnimationFrame(() => requestAnimationFrame(() => sh.classList.add('on')));
+  haptic(6);
+  $('#sheetX').focus({ preventScroll: true });
+}
+function closeDetail() {
+  if (!DETAIL) return;
+  const key = DETAIL.k + DETAIL.id;
+  DETAIL = null;
+  destroyMinis('a');
+  for (const k in PANEL) delete PANEL[k];
+  const sh = $('#sheet');
+  sh.classList.remove('on');
+  setTimeout(() => { if (!DETAIL) { sh.hidden = true; $('#sheetBody').innerHTML = ''; } }, 320);
+  const tile = document.querySelector(`[data-tile="${key}"]`);
+  if (tile) tile.focus({ preventScroll: true });
+}
+function initSheet() {
+  const card = $('#sheetCard');
+  let y0 = null, dy = 0;
+  // Drag the sheet down by its top bar to dismiss it.
+  $('#sheetHead').addEventListener('touchstart', e => { y0 = e.touches[0].clientY; dy = 0; card.style.transition = 'none'; }, { passive: true });
+  $('#sheetHead').addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    card.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  $('#sheetHead').addEventListener('touchend', () => {
+    if (y0 == null) return;
+    y0 = null;
+    card.style.transition = '';
+    if (dy > 90) closeDetail(); else card.style.transform = '';
+  }, { passive: true });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && DETAIL) closeDetail(); });
+  // A ⋯ menu closes when you tap anywhere else.
+  document.addEventListener('click', e => {
+    document.querySelectorAll('details.more[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  });
+}
+
+/* ⋯ menu for the less common actions. items: [label, onclick code, class?] */
+const moreMenu = items => `<details class="more"><summary class="btn tinted more-b" aria-label="עוד פעולות">` +
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary>` +
+  `<div class="more-m" role="menu">${items.filter(Boolean).map(([l, f, c]) =>
+    `<button type="button" role="menuitem" class="${c || ''}" onclick="this.closest('details').open = false; ${f}">${l}</button>`).join('')}</div></details>`;
+
+/* Manual alerts live with the watchlist now: a bell on the symbol's row, and
+   here only the ones whose symbol is not in the list. */
 function renderAlertList() {
-  const rows = ALERTS.map(a => {
+  const list = ALERTS.filter(a => !WATCHLIST.includes(a.s));
+  const sec = $('#alertsSec');
+  if (sec) sec.hidden = !list.length;
+  const rows = list.map(a => {
     const p = priceOf(a.s);
     return `<div class="arow">
       <button class="sym-btn" onclick="openSymbol('${a.s}')">${a.s}</button>
@@ -1634,9 +1773,7 @@ function renderAlertList() {
       <button class="icon-x" onclick="deleteAlert(${a.id})" aria-label="מחק התראה">✕</button>
     </div>`;
   }).join('');
-  $('#alertsList').innerHTML = (rows || '<div class="empty-card">אין התראות ידניות. מוסיפים מהגרף עם כפתור "התראה".</div>') +
-    '<p class="hint">התראות כניסה, סטופ ויעד נוצרות לבד מהסטאפים והעסקאות.' +
-    (ghToken() ? '' : ' <b>חבר GitHub בהגדרות כדי שיגיעו ל-ntfy.</b>') + '</p>';
+  $('#alertsList').innerHTML = rows;
 }
 
 function deleteAlert(id) {
@@ -1645,11 +1782,11 @@ function deleteAlert(id) {
   const gone = ALERTS[i];
   ALERTS = ALERTS.filter(a => a.id !== id);
   saveAlerts();
-  renderAlertList();
+  renderWatchlist();
   toast('ההתראה נמחקה', { label: 'ביטול', fn: () => {
     ALERTS.splice(Math.min(i, ALERTS.length), 0, gone);
     saveAlerts();
-    renderAlertList();
+    renderWatchlist();
   } });
 }
 
@@ -1678,9 +1815,9 @@ function tradeActions(t) {
   if (kind) return tradePanel(t, kind);
   const left = openQty(t);
   return `<div class="btns">
-    ${left > 1 ? `<button class="btn ghost" onclick="openPanel('t',${t.id},'sell')">מכור חלק</button>` : ''}
-    <button class="btn ghost" onclick="openPanel('t',${t.id},'close')">סגור עסקה</button>
-    <button class="btn text" onclick="openPanel('t',${t.id},'edit')">ערוך</button>
+    <button class="btn" onclick="openPanel('t',${t.id},'close')">סגור עסקה</button>
+    <button class="btn tinted" onclick="openPanel('t',${t.id},'stop')">שנה סטופ</button>
+    ${moreMenu([left > 1 && ['מכור חלק', `openPanel('t',${t.id},'sell')`], ['ערוך עסקה', `openPanel('t',${t.id},'edit')`]])}
   </div>`;
 }
 
@@ -1697,6 +1834,14 @@ function tradePanel(t, kind) {
       </div>
       <div class="frow">${exitDateField(t)}</div><div class="fld-err" id="pe${t.id}"></div>
       <div class="btns"><button class="btn" onclick="doSell(${t.id}, this)">מכור</button>${cancel}</div></div>`;
+  }
+  if (kind === 'stop') {
+    return `<div class="panel"><div class="panel-t">שינוי סטופ · עכשיו ${ltr(usd(t.stop))}</div>
+      <div class="frow"><label class="fld"><span>סטופ חדש</span>
+        <input id="es${t.id}" inputmode="decimal" value="${t.stop}" oninput="stopHint(${t.id})"></label></div>
+      <p class="hint" id="sh${t.id}">${stopHintText(t, t.stop)}</p>
+      <div class="fld-err" id="pe${t.id}"></div>
+      <div class="btns"><button class="btn" onclick="doStop(${t.id}, this)">שמור סטופ</button>${cancel}</div></div>`;
   }
   if (kind === 'close') {
     return `<div class="panel"><div class="panel-t">סגירת העסקה${left ? ' · ' + left + ' מניות' : ''}</div>
@@ -1806,6 +1951,33 @@ function doEdit(id, btn) {
   toast('נשמר · ההתראות עודכנו');
 }
 
+/* What getting stopped out at s would mean, while typing it. */
+function stopHintText(t, s) {
+  if (!(s > 0)) return '';
+  const left = openQty(t);
+  return 'ביציאה בסטופ: ' + ltr(rFmt((s - t.entry) / riskPS(t))) +
+    (left ? ' · ' + ltr(signed((s - t.entry) * left)) : '') +
+    (s < t.stop ? ' · <b class="down">מרחיב את הסיכון</b>' : '');
+}
+function stopHint(id) { $('#sh' + id).innerHTML = stopHintText(findTrade(id), num($('#es' + id))); }
+
+function doStop(id, btn) {
+  const t = findTrade(id);
+  const s = num($('#es' + id)), p = priceOf(t.s);
+  if (!(s > 0)) return panelErr(id, 'צריך מחיר סטופ');
+  if (p != null && s >= p) return panelErr(id, 'הסטופ צריך להיות מתחת למחיר הנוכחי (' + ltrT(usd(p)) + ')');
+  if (busy(btn)) return;
+  delete PANEL['t' + id];
+  if (s !== t.stop) {
+    t.stop = s;
+    t.stops.push({ d: isoDay(), p: s, why: 'manual' });
+    saveTrades();
+    haptic(12);
+    toast('הסטופ הוזז ל-' + ltrT(usd(s)) + (ghToken() ? ' · ההתראה עודכנה' : ''));
+  }
+  renderActive();
+}
+
 function deleteTrade(id) {
   TRADES = TRADES.filter(t => t.id !== id);
   delete PANEL['t' + id];
@@ -1859,6 +2031,7 @@ function applyTrail(btn, id, p, k) {
 }
 
 const TRAIL_HTML = {};
+const TRAIL_MORE = {};
 function paintActiveLive() {
   if (!$('#p-active').classList.contains('on')) return;
   const open = openTrades();
@@ -1889,9 +2062,10 @@ function paintActiveLive() {
       ? `<div class="guard bad"><i>!</i><span>המחיר ${ltr(usd(n.p))} מתחת לסטופ. אם יצאת, סגור את העסקה.</span></div>`
       : ((n.p != null && t.target && n.p >= t.target)
         ? `<div class="guard warn"><i>i</i><span>המחיר מעל היעד. אפשר למכור חלק או להדק את הסטופ.</span></div>` : '') +
-      (sug.length ? `<div class="trail-t">הצעות לסטופ נגרר</div><div class="chips">` +
-      sug.map(s => `<button class="chip sug" onclick="applyTrail(this, ${id}, ${s.p}, '${s.k}')">` +
+      (sug.length ? `<div class="trail-t">הצעה לסטופ נגרר</div><div class="chips">` +
+      sug.slice(0, TRAIL_MORE[id] ? sug.length : 1).map(s => `<button class="chip sug" onclick="applyTrail(this, ${id}, ${s.p}, '${s.k}')">` +
         `הזז ל-${ltr(usd(s.p))} <small>${s.label} · ${ltr(rFmt((s.p - t.entry) / riskPS(t)))}</small></button>`).join('') +
+      (sug.length > 1 && !TRAIL_MORE[id] ? `<button class="chip more-sug" onclick="TRAIL_MORE[${id}] = 1; paintActiveLive()">עוד ${sug.length - 1}</button>` : '') +
       '</div>' : '');
     if (TRAIL_HTML[id] !== html) {
       TRAIL_HTML[id] = html;
@@ -1914,6 +2088,12 @@ function paintActiveLive() {
     if (C) liveMini(C, s.s);
   });
 
+  document.querySelectorAll('[data-tile]').forEach(el => {
+    const k = el.dataset.tile[0], id = +el.dataset.tile.slice(1);
+    const o = k === 't' ? findTrade(id) : findSetup(id);
+    if (o) el.innerHTML = tileInner(k, o);
+  });
+
   const c = riskCfg();
   $('#kpis').innerHTML = `
     <div class="kpi"><div class="kpi-k">עסקאות</div><div class="kpi-v">${open.length}</div></div>
@@ -1933,7 +2113,7 @@ function setupCard(s) {
       <div class="pos-pl"><div class="r" data-l="d${s.id}"></div></div>
     </div>
     <div class="pos-meta">יחס ${ltr(fmt(rr, 1) + ':1')}${s.qty ? ' · ' + s.qty + ' מניות · סיכון ' + ltr(usd(s.qty * R)) : ''}
-      · נבנה ${heDate(s.created)}${s.alert ? ' · התראה פעילה' : ''}</div>
+      · נבנה ${heDate(s.created)}${s.alert ? ' <span class="bell-t" title="התראה פעילה">' + BELL + '</span>' : ''}</div>
     <div class="mini" id="m-as${s.id}"></div>
     <div class="lvrow">
       <span class="s">סטופ ${ltr(usd(s.stop))}</span>
@@ -1960,8 +2140,8 @@ function setupActions(s) {
   }
   return `<div class="btns">
     <button class="btn" onclick="openPanel('s',${s.id},'enter')">נכנסתי</button>
-    <button class="btn ghost" onclick="openSymbol('${s.s}', { edit: findSetup(${s.id}) })">ערוך</button>
-    <button class="btn text" onclick="deleteSetup(${s.id})">מחק</button>
+    <button class="btn tinted" onclick="openSymbol('${s.s}', { edit: findSetup(${s.id}) })">ערוך בגרף</button>
+    ${moreMenu([['מחק סטאפ', `deleteSetup(${s.id})`, 'danger']])}
   </div>`;
 }
 
@@ -1973,7 +2153,8 @@ function doEnter(id, btn) {
   if (p <= s.stop) return panelErr(id, 'המחיר מתחת לסטופ של הסטאפ');
   SETUPS = SETUPS.filter(x => x.id !== id);
   delete PANEL['s' + id];
-  createTrade({ s: s.s, entry: p, stop: s.stop, target: s.target, qty: q > 0 ? q : null, tag: s.tag, note: s.note });
+  const t = createTrade({ s: s.s, entry: p, stop: s.stop, target: s.target, qty: q > 0 ? q : null, tag: s.tag, note: s.note });
+  if (DETAIL && DETAIL.k === 's' && DETAIL.id === id) DETAIL = { k: 't', id: t.id };
   saveSetups();
   renderActive();
   haptic(14);
@@ -2500,6 +2681,7 @@ function goTab(name, focusId, fromHistory) {
     });
   }
   if (changedTab) haptic(6);
+  if (name !== 'active') closeDetail();
   paintTopbar();
 }
 
@@ -2647,6 +2829,7 @@ function boot() {
   renderRecent();
   initWatchlist();
   initPullRefresh();
+  initSheet();
   renderWatchlist();
   document.addEventListener('scroll', topbarSoon, { capture: true, passive: true });
   $('#topbar').addEventListener('click', () => {

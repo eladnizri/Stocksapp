@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=a707f21201">
+<link rel="stylesheet" href="style.css?v=42c008f6f2">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -79,6 +79,8 @@
       </header>
       <div class="wl" id="watchlistCards" role="list" aria-label="רשימת מעקב"></div>
       <p class="wl-foot" id="wlFoot"></p>
+      <h2 class="sec" id="alertsSec" hidden>התראות על מניות שלא ברשימה</h2>
+      <div id="alertsList"></div>
       <div id="chartEmpty" class="empty">
         <div class="empty-art" aria-hidden="true">
           <svg viewBox="0 0 120 60"><path d="M4 50 L22 34 L36 40 L56 18 L72 28 L92 10 L116 22"/></svg>
@@ -139,8 +141,6 @@
     <div id="tradesList"></div>
     <h2 class="sec">סטאפים ממתינים</h2>
     <div id="setupsList"></div>
-    <h2 class="sec">התראות מחיר</h2>
-    <div id="alertsList"></div>
   </section>
 
   <!-- ================================================ review =========== -->
@@ -180,6 +180,7 @@
     <div class="card">
       <h2 class="card-t">GitHub <span class="badge" id="syncBadge"></span></h2>
       <div id="ghBox"></div>
+      <p class="hint">התראות כניסה, סטופ ויעד נוצרות לבד מהסטאפים והעסקאות. התראות ידניות מוסיפים מהגרף עם כפתור "התראה".</p>
     </div>
 
     <div class="card">
@@ -211,6 +212,16 @@
     <span>הגדרות</span></button>
 </nav>
 
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-bg" onclick="closeDetail()"></div>
+  <div class="sheet-card" id="sheetCard" role="dialog" aria-modal="true">
+    <div class="sheet-head" id="sheetHead">
+      <span class="sheet-grab" aria-hidden="true"></span>
+      <button class="sheet-x" id="sheetX" type="button" onclick="closeDetail()" aria-label="סגור">✕</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <div class="modal-update" id="update-modal" hidden role="dialog" aria-modal="true" aria-labelledby="update-h">
@@ -223,6 +234,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=44b52e7fd7"></script>
+<script src="app.js?v=7fc4c4bf30"></script>
 </body>
 </html>
