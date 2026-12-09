@@ -1019,3 +1019,4 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 .mono.logo-dark img { background: #131722; }
 .bell-hint { display: flex; align-items: flex-start; gap: 6px; }
 .bell-hint .ico { flex: none; margin-top: 3px; color: var(--alert-line); }
+#revKpis:not(:empty) { margin-bottom: 12px; }

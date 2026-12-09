@@ -2058,8 +2058,9 @@ function paintActiveLive() {
     const n = tradeNow(t);
     const id = t.id;
     // Totals cover every open trade; only the one open in the sheet has a card.
-    if (n.total != null) { pnl += n.total; hasPnl = true; }
     const left = openQty(t);
+    // Open profit is the shares still held; what partial sales banked counts in the review.
+    if (n.p != null && left) { pnl += left * (n.p - t.entry); hasPnl = true; }
     if (left) { risk += Math.max(0, left * (t.entry - t.stop)); sized++; }
     const pl = document.querySelector(`[data-l="pl${id}"]`);
     if (!pl) return;
@@ -2283,6 +2284,8 @@ function tradeStats(list) {
     n, rs,
     win: n ? wins.length / n : null,
     avgR: avg(rs, x => x.r),
+    sumR: sum(rs, x => x.r),
+    best: n ? Math.max(...rs.map(x => x.r)) : null,
     avgWin: avg(wins, x => x.r),
     avgLoss: avg(losses, x => x.r),
     pf: gl > 0 ? gw / gl : null,
@@ -2294,14 +2297,23 @@ function tradeStats(list) {
 function renderReview() {
   destroyMinis('r');
   const list = closedTrades();
-  $('#revStamp').textContent = list.length ? list.length + ' עסקאות סגורות' : '';
+  const st = tradeStats(list);
+  // Realized money: closed trades plus what partial sales of open trades banked.
+  const part = openTrades().filter(t => t.qty && soldQty(t));
+  const usdAll = st.totalUsd == null && !part.length ? null
+    : (st.totalUsd || 0) + part.reduce((a, t) => a + realized(t), 0);
+  $('#revStamp').textContent = !part.length ? '' : 'כולל מכירות חלקיות ' +
+    (part.length === 1 ? 'מעסקה פתוחה אחת' : 'מ-' + part.length + ' עסקאות פתוחות');
+  $('#revKpis').innerHTML = list.length || part.length ? `
+    <div class="kpi"><div class="kpi-k">עסקאות סגורות</div><div class="kpi-v">${list.length}</div></div>
+    <div class="kpi"><div class="kpi-k">סה״כ רווח</div><div class="kpi-v ${cls(usdAll)}">${usdAll == null ? '—' : signed(Math.round(usdAll)).replace('.00', '')}</div></div>
+    <div class="kpi"><div class="kpi-k">סה״כ R</div><div class="kpi-v ${cls(st.sumR)}">${list.length ? rFmt(st.sumR) : '—'}</div></div>` : '';
   if (!list.length) {
     $('#stats').innerHTML = '';
     $('#byTag').innerHTML = '';
     $('#closedList').innerHTML = '<div class="empty-card">עוד אין עסקאות סגורות.<br>כשתסגור עסקה, תראה כאן את הגרף שלה, כמה היא הלכה לטובתך ונגדך, ומה קרה אחרי היציאה.</div>';
     return;
   }
-  const st = tradeStats(list);
   const circ = 2 * Math.PI * 42;
   const stat = (k, v, c = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`;
   $('#stats').innerHTML = `<section class="card"><div class="stats-top">
@@ -2312,7 +2324,7 @@ function renderReview() {
       </div>
       <div class="stat-grid">
         ${stat('R ממוצע (תוחלת)', rFmt(st.avgR), cls(st.avgR))}
-        ${stat('סה״כ', st.totalUsd == null ? '—' : signed(st.totalUsd), cls(st.totalUsd))}
+        ${stat('הכי טובה', rFmt(st.best), cls(st.best))}
         ${stat('רווח ממוצע', rFmt(st.avgWin), 'up')}
         ${stat('הפסד ממוצע', rFmt(st.avgLoss), 'down')}
         ${stat('Profit factor', st.pf == null ? '∞' : fmt(st.pf, 2))}
