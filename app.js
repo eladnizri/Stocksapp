@@ -143,6 +143,7 @@ function getJson(url, ms = 9000) {
 
 /* ================================================================= model */
 let SETUPS = store.get(K.setups, []);
+const SETUPS_OFF = SETUPS.filter(s => s.alert === false).length;   // synced on at boot
 let TRADES = store.get(K.trades, []);
 let ALERTS = store.get(K.alerts, []);     // manual: {id, s, p, d}
 let LINES = store.get(K.lines, {});       // {SYM: [{id, p}]}
@@ -747,8 +748,8 @@ function wlStatus(sym) {
     const below = (setup.dir || 'above') === 'below';
     const hit = below ? p <= setup.entry : p >= setup.entry;
     const dist = Math.abs(setup.entry / p - 1) * 100;
-    out.push(hit ? '<span class="warn-t">הגיע לכניסה</span>'
-      : `סטאפ · ${ltr(fmt(dist, 1) + '%')} לכניסה`);
+    out.push((hit ? '<span class="warn-t">הגיע לכניסה</span>'
+      : `סטאפ · ${ltr(fmt(dist, 1) + '%')} לכניסה`) + ' <span class="bell-t">' + BELL + '</span>');
   }
   const er = erDays(CANDLES[sym] && CANDLES[sym].er);
   if (er != null && er <= 14) out.push('<span class="warn-t">דוחות ' + erWhen(er) + '</span>');
@@ -1373,7 +1374,7 @@ function startSetup(rec) {
   if (rec) {
     CUR.S = { entry: rec.entry, stop: rec.stop, target: rec.target, qty: rec.qty,
               qtyTouched: rec.qty != null, tag: rec.tag, note: rec.note,
-              alert: rec.alert !== false, editId: rec.id };
+              editId: rec.id };
   } else {
     const p = priceOf(sym);
     const a = atr(bars) || p * 0.02;
@@ -1384,7 +1385,7 @@ function startSetup(rec) {
     const stop = r2(Math.max(0.01, lows.length ? lows[0] - 0.1 * a : entry - 2 * a));
     const target = r2(entry + 2 * (entry - stop));
     CUR.S = { entry, stop, target, qty: autoQty(entry, stop), qtyTouched: false,
-              tag: '', note: '', alert: true, editId: null };
+              tag: '', note: '', editId: null };
   }
   CUR.mode = 'setup';
   drawOverlays();
@@ -1455,8 +1456,8 @@ function renderSetupPanel() {
           <input id="su-note" value="${esc(S.note)}" placeholder="למה הסטאפ הזה" autocomplete="off"
                  oninput="CUR.S.note = this.value"></label>
       </div>
-      <label class="check"><input type="checkbox" id="su-alert" ${S.alert ? 'checked' : ''}
-             onchange="CUR.S.alert = this.checked"> התראה ב-ntfy כשהמחיר מגיע לכניסה</label>
+      <p class="hint bell-hint">${BELL} מחיר הכניסה הוא גם התראה: ${ghToken()
+        ? 'תקבל הודעה ב-ntfy כשהמחיר מגיע אליו.' : 'חבר GitHub בהגדרות כדי שההודעה תגיע ל-ntfy.'}</p>
       <div class="btns"><button class="btn ghost" onclick="enterNow(this)">כבר נכנסתי, פתח עסקה</button></div>
     </section>`;
     paintSetupNums();
@@ -1552,7 +1553,7 @@ function readSetupForm() {
   return {
     s: CUR.sym, entry: S.entry, stop: S.stop, target: S.target,
     qty: qty > 0 ? qty : null, tag: $('#su-tag').value.trim(), note: $('#su-note').value.trim(),
-    alert: $('#su-alert').checked
+    alert: true                  // every setup's entry is an alert
   };
 }
 
@@ -1570,7 +1571,7 @@ function saveSetup(btn) {
   CUR.S = null;
   drawOverlays();
   haptic(12);
-  toast(f.alert && ghToken() ? 'הסטאפ נשמר · התראת כניסה פעילה' : 'הסטאפ נשמר');
+  toast(ghToken() ? 'הסטאפ נשמר · התראה על ' + ltrT(usd(f.entry)) + ' פעילה' : 'הסטאפ נשמר · חבר GitHub כדי לקבל את ההתראה');
 }
 
 function enterNow(btn) {
@@ -1686,7 +1687,7 @@ function tileInner(k, o) {
       const hit = o.dir === 'below' ? p <= o.entry : p >= o.entry;
       line = hit ? '<span class="warn-t">הגיע לכניסה</span>' : ltr(pctFmt((o.entry / p - 1) * 100)) + ' לכניסה';
     }
-    if (o.alert) flag = '<span class="tile-flag" title="התראה פעילה">' + BELL + '</span>';
+    flag = '<span class="tile-flag" title="התראה על מחיר הכניסה">' + BELL + '</span>';
   }
   const er = erDays(CANDLES[o.s] && CANDLES[o.s].er);
   if (er != null && er <= 7) flag = '<span class="tile-flag warn">דוח ' + erWhen(er) + '</span>' + flag;
@@ -2130,7 +2131,7 @@ function setupCard(s) {
       <div class="pos-pl"><div class="r" data-l="d${s.id}"></div></div>
     </div>
     <div class="pos-meta">יחס ${ltr(fmt(rr, 1) + ':1')}${s.qty ? ' · ' + s.qty + ' מניות · סיכון ' + ltr(usd(s.qty * R)) : ''}
-      · נבנה ${heDate(s.created)}${s.alert ? ' <span class="bell-t" title="התראה פעילה">' + BELL + '</span>' : ''}</div>
+      · נבנה ${heDate(s.created)} <span class="bell-t" title="התראה על מחיר הכניסה">${BELL}</span></div>
     <div class="mini" id="m-as${s.id}"></div>
     <div class="lvrow">
       <span class="s">סטופ ${ltr(usd(s.stop))}</span>
@@ -2546,7 +2547,7 @@ function syncPayload() {
     const k = s + '|' + d + '|' + p;
     if (!seen.has(k) && p > 0) { seen.add(k); alerts.push({ s, d, p, m }); }
   };
-  SETUPS.filter(s => s.alert).forEach(s => add(s.s, s.dir || 'above', s.entry, 'כניסה לסטאפ'));
+  SETUPS.forEach(s => add(s.s, s.dir || 'above', s.entry, 'כניסה לסטאפ'));
   openTrades().forEach(t => {
     add(t.s, 'below', t.stop, 'סטופ');
     if (t.target) add(t.s, 'above', t.target, 'יעד');
@@ -2862,6 +2863,7 @@ function boot() {
   loadTickers(true);
   loadFinnhub();
   startPolling();
+  if (SETUPS_OFF) { SETUPS.forEach(s => { s.alert = true; }); saveSetups(); }
   if (ghToken() && store.get(K.dirty, false)) syncNow();
 }
 
