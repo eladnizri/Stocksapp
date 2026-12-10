@@ -1052,7 +1052,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 
   /* Watchlist on the start side, the chart filling the rest; each scrolls on its own. */
   #p-chart.on {
-    display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+    display: grid; grid-template-columns: 440px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
     gap: 24px; overflow: hidden; padding: 16px 24px;
   }
   #p-chart > #chartHome[hidden] { display: block !important; }
@@ -1132,6 +1132,16 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   #setupPanel .lv .d { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; }
 }
 @media (min-width: 1000px) and (max-width: 1399px) {
-  #p-chart.on { grid-template-columns: 300px minmax(0, 1fr); }
+  #p-chart.on { grid-template-columns: 360px minmax(0, 1fr); }
   #p-chart.has-sym > #chartBox:has(#setupPanel:not(:empty)) { grid-template-columns: minmax(0, 1fr) auto 330px; }
 }
+
+.sym-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.pos-pill {
+  display: inline-block; height: 26px; line-height: 26px; padding: 0 10px; border: 0; border-radius: 999px;
+  font: inherit; font-size: .8125rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; cursor: pointer;
+  background: var(--surface-2); color: var(--ink-2);
+}
+.pos-pill.up { background: var(--gain-soft); color: var(--gain); }
+.pos-pill.down { background: var(--loss-soft); color: var(--loss); }
+.pos-pill.setup { background: color-mix(in srgb, var(--entry) 12%, transparent); color: var(--entry); }

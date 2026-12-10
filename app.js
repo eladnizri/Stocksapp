@@ -1349,6 +1349,7 @@ function paintHead() {
   // "Live" only for a fresh Finnhub quote; the runner's prices can be 15 minutes behind.
   const q = PX[sym];
   const live = q && q.live && Date.now() - q.at < 120e3;
+  paintPos();
   $('#cSub').textContent = !last ? ''
     : (q ? (live ? 'מחיר חי' : 'מחיר מ-' + stamp(q.at)) : 'נר אחרון ' + heDate(last.time)) +
       (last.live ? ' · נר יומי בבנייה' : '');
@@ -1448,6 +1449,7 @@ function paintCta() {
 
 function renderSetupPanel() {
   paintCta();
+  paintPos();
   const box = $('#setupPanel');
   const sym = CUR.sym;
   if (!sym) { box.innerHTML = ''; return; }
@@ -1480,28 +1482,25 @@ function renderSetupPanel() {
     paintSetupNums();
     return;
   }
-  const t = openTrades().find(x => x.s === sym);
-  const s = SETUPS.find(x => x.s === sym);
+  box.innerHTML = '';
+}
+
+/* A trade or setup on this symbol shows as a capsule beside its name; the
+   chart already draws its levels. Tapping it opens the trade or the setup. */
+function paintPos() {
+  const el = $('#cPos'), sym = CUR.sym;
+  if (!el) return;
+  const t = sym && CUR.mode !== 'setup' && openTrades().find(x => x.s === sym);
+  const s = sym && CUR.mode !== 'setup' && !t && SETUPS.find(x => x.s === sym);
+  let html = '';
   if (t) {
     const n = tradeNow(t);
-    box.innerHTML = `<section class="card">
-      <h2 class="card-t">עסקה פתוחה ${t.tag ? `<span class="tag">${esc(t.tag)}</span>` : ''}</h2>
-      <div class="lvrow"><span class="s">סטופ ${ltr(usd(t.stop))}</span><span class="e">כניסה ${ltr(usd(t.entry))}</span>
-        <span class="t">${t.target ? 'יעד ' + ltr(usd(t.target)) : ''}</span></div>
-      <p class="hint">${n.p == null ? '' : 'כעת ' + ltr(rFmt(n.r)) + (n.total != null ? ' · ' + ltr(signed(n.total)) : '')}</p>
-    </section>`;
+    const v = n.p == null ? '' : ' · ' + ltr(rFmt(n.r)) + (n.total != null ? ' · ' + ltr(signed(n.total)) : '');
+    html = `<button class="pos-pill ${n.p == null ? '' : cls(n.r)}" type="button" onclick="openDetail('t', ${t.id})">עסקה פתוחה${v}</button>`;
   } else if (s) {
-    box.innerHTML = `<section class="card">
-      <h2 class="card-t">סטאפ ממתין ${s.tag ? `<span class="tag">${esc(s.tag)}</span>` : ''}</h2>
-      <div class="lvrow"><span class="s">סטופ ${ltr(usd(s.stop))}</span><span class="e">כניסה ${ltr(usd(s.entry))}</span>
-        <span class="t">יעד ${ltr(usd(s.target))}</span></div>
-      <div class="btns">
-        <button class="btn" onclick="startSetup(findSetup(${s.id}))">ערוך על הגרף</button>
-      </div>
-    </section>`;
-  } else {
-    box.innerHTML = '';
+    html = `<button class="pos-pill setup" type="button" onclick="startSetup(findSetup(${s.id}))">סטאפ ממתין · כניסה ${ltr(usd(s.entry))} · ערוך</button>`;
   }
+  if (el.innerHTML !== html) el.innerHTML = html;
 }
 
 function guardsFor(sym, e, s, t, qty) {
