@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=adab454a75">
+<link rel="stylesheet" href="style.css?v=1d7d24d3c3">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -149,13 +149,19 @@
       <h1 id="h-review">תחקור</h1>
       <div class="top-sub" id="revStamp"></div>
     </header>
-    <div class="kpis" id="revKpis"></div>
-    <div id="stats"></div>
-    <div id="table"></div>
-    <div id="mkSum"></div>
-    <div id="byTag"></div>
-    <h2 class="sec">עסקאות סגורות</h2>
-    <div id="closedList"></div>
+    <div class="rev-cols">
+      <div class="rev-stats">
+        <div class="kpis" id="revKpis"></div>
+        <div id="stats"></div>
+        <div id="table"></div>
+        <div id="mkSum"></div>
+        <div id="byTag"></div>
+      </div>
+      <div class="rev-list">
+        <h2 class="sec">עסקאות סגורות</h2>
+        <div id="closedList"></div>
+      </div>
+    </div>
   </section>
 
   <!-- ================================================ settings ========= -->
@@ -176,7 +182,7 @@
     <div class="card">
       <h2 class="card-t">ערכת צבעים</h2>
       <div class="seg wide" id="themeSeg" role="group" aria-label="ערכת צבעים">
-        <button data-v="auto">לפי הטלפון</button><button data-v="dark">כהה</button><button data-v="light">בהיר</button>
+        <button data-v="auto">לפי המכשיר</button><button data-v="dark">כהה</button><button data-v="light">בהיר</button>
       </div>
     </div>
 
@@ -237,6 +243,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=32559c35b2"></script>
+<script src="app.js?v=4fb76d1ebd"></script>
 </body>
 </html>

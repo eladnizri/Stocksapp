@@ -723,9 +723,20 @@ function removeFromWatchlist(sym) {
   } });
 }
 
+/* Wide screens show the list and the chart side by side (style.css). */
+const WIDE = matchMedia('(min-width: 1000px)');
+function markCur() {
+  document.querySelectorAll('.wl-row').forEach(r => r.classList.toggle('cur', r.dataset.sym === CUR.sym));
+}
+
 function backToList() {
   document.getElementById('chartHome').hidden = false;
   document.getElementById('chartBox').hidden = true;
+  // Wide: the chart pane never sits empty while the list has something to show.
+  if (WIDE.matches && !WATCHLIST.includes(CUR.sym)) {
+    if (WATCHLIST.length) { openSymbol(WATCHLIST[0], { stay: true }); return; }
+    $('#p-chart').classList.remove('has-sym');
+  }
   renderWatchlist();
   paintTopbar();
 }
@@ -787,6 +798,7 @@ function renderWatchlist() {
       <div class="wl-main" role="button" tabindex="0" aria-label="פתח גרף ${esc(sym)}">${wlMain(sym)}</div>
     </div>`).join('');
   el.querySelectorAll('.wl-row').forEach(r => { r.dataset.p = priceOf(r.dataset.sym) ?? ''; });
+  markCur();
   paintMarket();
   renderAlertList();
   // Rows without bars yet: fetch them, at most once a minute per symbol.
@@ -936,7 +948,7 @@ function initWatchlist() {
 async function openSymbol(raw, opts = {}) {
   const sym = cleanSym(raw);
   if (!sym) return;
-  goTab('chart');
+  if (!opts.stay) goTab('chart');
   if (CUR.sym !== sym) { CUR.mode = 'view'; CUR.S = null; }
   CUR.sym = sym;
   $('#q').value = '';
@@ -945,6 +957,8 @@ async function openSymbol(raw, opts = {}) {
   if (CANDLES[sym]) addToWatchlist(sym);
   $('#chartHome').hidden = true;
   $('#chartBox').hidden = false;
+  $('#p-chart').classList.add('has-sym');
+  markCur();
   paintTopbar();
   clearTimeout(CUR.poll);
   ensureChart();
@@ -2552,23 +2566,9 @@ function renderSettings() {
   renderGh();
   const v = /[?&]v=([0-9a-f]+)/.exec(($('script[src*="app.js"]') || {}).src || '');
   $('#about').innerHTML = 'גרסה ' + (v ? v[1].slice(0, 7) : 'פיתוח') +
-    ' · גרפים: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>' +
-    '<br>' + screenInfo();
+    ' · גרפים: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>';
 }
 
-// One line of layout numbers, so a home-screen screenshot shows whether iOS
-// gave the app the whole screen (window = screen height) or a short view.
-function screenInfo() {
-  const p = document.createElement('div');
-  p.style.cssText = 'position:fixed;top:0;bottom:0;width:0;visibility:hidden;' +
-    'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
-  document.body.appendChild(p);
-  const cs = getComputedStyle(p), h = Math.round(p.getBoundingClientRect().height);
-  const ins = parseFloat(cs.paddingTop) + '/' + parseFloat(cs.paddingBottom);
-  p.remove();
-  return 'תצוגה ' + ltrT(screen.width + '×' + screen.height + ' · ' + h + ' · ' + ins +
-    (navigator.standalone ? ' · app' : ''));
-}
 
 function paintRiskHint() {
   const c = riskCfg();
@@ -2793,6 +2793,14 @@ function moveTabInd(name) {
   if (!ind || !btn) return;
   const bar = btn.parentElement.getBoundingClientRect();
   const b = btn.getBoundingClientRect();
+  // The desktop rail stacks the tabs, so the pill moves down instead of across.
+  if (getComputedStyle(btn.parentElement).flexDirection === 'column') {
+    ind.style.width = '';
+    ind.style.height = b.height + 'px';
+    ind.style.transform = 'translateY(' + (b.top - bar.top) + 'px)';
+    return;
+  }
+  ind.style.height = '';
   const w = b.width;
   ind.style.width = w + 'px';
   ind.style.transform = 'translateX(' + (b.left - bar.left + (b.width - w) / 2) + 'px)';
@@ -2996,6 +3004,16 @@ function boot() {
   goTab(openTrades().length || SETUPS.length ? 'active' : 'chart');
   requestAnimationFrame(() => { $('#tabInd').dataset.ready = '1'; });
   window.addEventListener('resize', () => moveTabInd(TAB));
+  const wide = () => { if (WIDE.matches && !CUR.sym && WATCHLIST.length) openSymbol(WATCHLIST[0], { stay: true }); };
+  WIDE.addEventListener('change', wide);
+  wide();
+  document.addEventListener('keydown', e => {   // "/" jumps to the symbol search, as on most sites
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    e.preventDefault();
+    goTab('chart');
+    if (!WIDE.matches) backToList();
+    $('#q').focus();
+  });
   paintSync();
   loadTickers(true);
   loadFinnhub();

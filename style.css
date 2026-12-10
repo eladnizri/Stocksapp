@@ -1026,3 +1026,65 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 #table:not(:empty), #mkSum:not(:empty) { display: block; margin-top: 12px; }
 .panel .mk .chip:not(.on) { background: var(--surface); }
 .trail .guard { margin-bottom: 8px; }
+
+/* ================================================================ Desktop
+   From 1000px wide: the tab bar becomes a rail on the side, the watchlist
+   and the chart sit side by side, and the other pages use the width in
+   columns. The phone layout above is untouched. */
+@media (min-width: 1000px) {
+  :root { --rail: 92px; }
+  .app { right: var(--rail); max-width: none; margin: 0; }
+  .topbar, .ptr { display: none; }
+  .page {
+    padding: 32px max(40px, calc((100% - 1200px) / 2)) 48px;
+  }
+
+  .tabbar {
+    top: 0; bottom: 0; right: 0; left: auto; width: var(--rail); height: auto;
+    max-width: none; margin: 0; padding: 20px 10px;
+    flex-direction: column; justify-content: flex-start; gap: 6px;
+    border-radius: 0; background: var(--surface);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: inset 1px 0 0 var(--line);
+  }
+  .tab { flex: none; height: 64px; }
+  .tab-ind { top: 0; bottom: auto; left: 10px; right: 10px; width: auto; border-radius: 16px; }
+
+  /* Watchlist on the start side, the chart filling the rest; each scrolls on its own. */
+  #p-chart.on {
+    display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+    gap: 28px; overflow: hidden; padding: 24px 32px;
+  }
+  #p-chart > #chartHome[hidden], #p-chart.has-sym > #chartBox[hidden] { display: block !important; }
+  #p-chart:not(.has-sym) > #chartBox { display: none !important; }
+  #chartHome, #chartBox { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #chartHome { padding-inline-end: 4px; }
+  .wl-back { display: none; }
+  .wl-row.cur .wl-main { background: var(--surface-2); border-radius: 12px; }
+  .chart-wrap { height: max(420px, calc(100vh - 300px)); max-height: none; }
+  .cta-bar { bottom: 0; }
+
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .rev-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px; align-items: start; }
+  .rev-list > .sec:first-child { margin-top: 0; }
+  #p-settings.on {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-content: start; align-items: start;
+    padding-inline: max(40px, calc((100% - 960px) / 2));
+  }
+  #p-settings > .top, #p-settings > .about { grid-column: 1 / -1; }
+
+  /* The sheet becomes a centered dialog. */
+  .sheet-card {
+    top: 50%; bottom: auto; max-width: 760px; max-height: 88vh; border-radius: 22px;
+    transform: translateY(-46%) scale(.98); opacity: 0;
+    transition: transform .25s cubic-bezier(.22, 1, .36, 1), opacity .2s;
+  }
+  .sheet.on .sheet-card { transform: translateY(-50%); opacity: 1; }
+  .sheet-grab { visibility: hidden; }
+  .toast { bottom: 24px; }
+}
+@media (min-width: 1000px) and (hover: hover) {
+  .wl-main:hover, .crow:hover { background: var(--surface-2); border-radius: 12px; }
+  .tile:hover { border-color: var(--line-strong); }
+  .tab:hover:not(.on) { color: var(--ink); }
+}
