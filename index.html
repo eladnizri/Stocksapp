@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5dc67be93b">
+<link rel="stylesheet" href="style.css?v=1708aed8a4">
 <script>
   // Before first paint, so a forced theme never flashes the other one.
   try {
@@ -113,17 +113,30 @@
       <div class="chart-wrap" id="chartWrap">
         <div class="chart" id="chart"></div>
         <div class="pills" id="pills"></div>
+        <div class="draw-hint" id="drawHint" hidden><span></span><button type="button" onclick="cancelTool()">ביטול</button></div>
+        <button type="button" class="draw-del" id="drawDel" hidden onclick="deleteDraw()">מחק קו</button>
         <div class="chart-msg" id="chartMsg" hidden></div>
       </div>
       <div class="toolbar">
         <div class="seg" id="range" role="group" aria-label="טווח">
           <button data-n="21">חודש</button><button data-n="63">3ח׳</button><button data-n="126">6ח׳</button>
         </div>
-        <button class="tool" onclick="addUserLine()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg>קו</button>
+        <details class="more tool-m" id="drawMenu">
+          <summary class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.5"/><circle cx="20" cy="4" r="1.5"/></svg>ציור</summary>
+          <div class="more-m" role="menu">
+            <button type="button" role="menuitem" onclick="pickTool('trend')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 6"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/></svg>קו מגמה</button>
+            <button type="button" role="menuitem" onclick="pickTool('ray')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 22 4"/><circle cx="5" cy="18" r="2"/></svg>קרן</button>
+            <button type="button" role="menuitem" onclick="this.closest('details').open = false; addUserLine()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg>קו אופקי</button>
+            <button type="button" role="menuitem" onclick="pickTool('ruler')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/></svg>סרגל מדידה</button>
+            <button type="button" role="menuitem" class="danger" onclick="clearDraws(this)">מחק ציורים בגרף</button>
+          </div>
+        </details>
+        <details class="more tool-m" id="maMenu">
+          <summary class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4-1 5-8 9-8s5 5 9 3"/></svg>ממוצעים</summary>
+          <div class="more-m ma-m" role="group" aria-label="ממוצעים נעים"></div>
+        </details>
         <button class="tool" onclick="addAlertLine()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>התראה</button>
-        <button class="tool" id="rsiTool" onclick="toggleRsi(this)">RSI</button>
       </div>
       <div id="setupPanel"></div>
       <div class="cta-bar" id="ctaBar"></div>
@@ -243,6 +256,6 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=b87aca1464"></script>
+<script src="app.js?v=1eb6e94c2e"></script>
 </body>
 </html>

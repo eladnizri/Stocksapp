@@ -18,7 +18,8 @@ const K = {
   // Carried over from the previous app: the token, the risk settings, the key.
   risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api',
   // Device sync: the encryption key, and the state as last agreed with the other device.
-  skey: 'sw_skey', sbase: 'sw_sbase'
+  skey: 'sw_skey', sbase: 'sw_sbase',
+  mas: 'sw_mas', draws: 'sw_draws'
 };
 const OLD_KEYS = ['sa_alerts', 'sa_snap', 'sa_trades', 'sa_setups', 'sa_watch',
                   'sa_folds', 'sa_dirty', 'sa_guide'];
@@ -156,6 +157,10 @@ function saveSetups() { store.set(K.setups, SETUPS); changed(); }
 function saveTrades(quiet) { store.set(K.trades, TRADES); if (!quiet) changed(); else queueState(); }
 function saveAlerts() { store.set(K.alerts, ALERTS); changed(); }
 function saveLines() { store.set(K.lines, LINES); queueState(); }
+let DRAWS = store.get(K.draws, {});       // {SYM: [{id, k: 'trend'|'ray', a: {t, o, p}, b}]}
+function saveDraws() { store.set(K.draws, DRAWS); queueState(); }
+const MA_DEFAULT = { on: ['e21', 's50', 's200'], hi: [] };
+let MASET = store.get(K.mas, MA_DEFAULT);
 function changed() { queueSync(); queueState(); paintDot(); }
 
 function riskCfg() {
@@ -523,14 +528,23 @@ function tokens() {
   return {
     bg: v('--surface'), text: v('--muted'), grid: v('--grid'), line: v('--line-strong'),
     up: v('--gain'), down: v('--loss'), entry: v('--entry'), alert: v('--alert-line'),
-    ma1: v('--ma1'), ma2: v('--ma2'), ma3: v('--ma3'), volUp: v('--vol-up'),
+    ma1: v('--ma1'), ma2: v('--ma2'), ma3: v('--ma3'), ma4: v('--ma4'), ma5: v('--ma5'),
+    ma6: v('--ma6'), ma7: v('--ma7'), volUp: v('--vol-up'),
     volDown: v('--vol-down'), ink: v('--ink-2'), muted: v('--muted'), primary: v('--primary')
   };
 }
 
-const MA_DEF = [['ema', 21, 'ma1', 'EMA 21'], ['sma', 50, 'ma2', 'SMA 50'], ['sma', 200, 'ma3', 'SMA 200']];
+/* Moving averages you can show on the chart. The small charts keep two. */
+const MAS = [
+  { k: 'e9', kind: 'ema', n: 9, tok: 'ma4' }, { k: 's20', kind: 'sma', n: 20, tok: 'ma5' },
+  { k: 'e21', kind: 'ema', n: 21, tok: 'ma1' }, { k: 's50', kind: 'sma', n: 50, tok: 'ma2' },
+  { k: 's100', kind: 'sma', n: 100, tok: 'ma6' }, { k: 's150', kind: 'sma', n: 150, tok: 'ma7' },
+  { k: 's200', kind: 'sma', n: 200, tok: 'ma3' }
+];
+const maName = m => (m.kind === 'ema' ? 'EMA ' : 'SMA ') + m.n;
+const maArr = (m, cl) => m.kind === 'ema' ? emaArr(cl, m.n) : smaArr(cl, m.n);
 
-function makeChart(el, { interactive = false, volume = true, mas = 3 } = {}) {
+function makeChart(el, { interactive = false, volume = true, mas = ['e21', 's50'] } = {}) {
   const T = tokens();
   const LC = LightweightCharts;
   const chart = LC.createChart(el, {
@@ -557,9 +571,8 @@ function makeChart(el, { interactive = false, volume = true, mas = 3 } = {}) {
                                      lastValueVisible: false, priceLineVisible: false });
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
   }
-  const ma = MA_DEF.slice(0, mas).map(([kind, n, tok]) => ({
-    kind, n,
-    s: chart.addLineSeries({ color: T[tok], lineWidth: 1, priceLineVisible: false,
+  const ma = MAS.filter(m => interactive || mas.includes(m.k)).map(m => Object.assign({}, m, {
+    s: chart.addLineSeries({ color: T[m.tok], lineWidth: 1, priceLineVisible: false,
                              lastValueVisible: false, crosshairMarkerVisible: false })
   }));
   const stopStep = chart.addLineSeries({
@@ -576,7 +589,8 @@ function makeChart(el, { interactive = false, volume = true, mas = 3 } = {}) {
     rsiSeries.createPriceLine({ price: 70, color: T.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
     rsiSeries.createPriceLine({ price: 30, color: T.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
   }
-  return { chart, candles, vol, ma, stopStep, rsi: rsiSeries, T, lines: [] };
+  return { chart, candles, vol, ma, stopStep, rsi: rsiSeries, T, lines: [], pick: interactive,
+           font: getComputedStyle(document.body).fontFamily };
 }
 
 function setBars(C, bars) {
@@ -585,13 +599,7 @@ function setBars(C, bars) {
     C.vol.setData(bars.map(b => ({ time: b.time, value: b.volume || 0,
                                    color: b.close >= b.open ? C.T.volUp : C.T.volDown })));
   }
-  if (C.ma.length) {
-    const cl = bars.map(b => b.close);
-    C.ma.forEach(m => {
-      const arr = m.kind === 'ema' ? emaArr(cl, m.n) : smaArr(cl, m.n);
-      m.s.setData(bars.map((b, i) => (arr[i] == null ? { time: b.time } : { time: b.time, value: arr[i] })));
-    });
-  }
+  paintMas(C, bars);
   if (C.rsi) {
     if (store.get(K.rsi)) {
       const vals = rsiArr(bars.map(b => b.close));
@@ -600,6 +608,20 @@ function setBars(C, bars) {
       C.rsi.setData([]);
     }
   }
+}
+
+/* The big chart shows the averages you picked; a highlighted one is thicker
+   and labels its price on the axis. */
+function paintMas(C, bars) {
+  const cl = bars.map(b => b.close);
+  C.ma.forEach(m => {
+    const on = !C.pick || MASET.on.includes(m.k);
+    const hi = C.pick && MASET.hi.includes(m.k);
+    m.s.applyOptions({ lineWidth: hi ? 3 : 1, lastValueVisible: hi });
+    if (!on) { m.s.setData([]); return; }
+    const arr = maArr(m, cl);
+    m.s.setData(bars.map((b, i) => (arr[i] == null ? { time: b.time } : { time: b.time, value: arr[i] })));
+  });
 }
 
 function addLine(C, price, color, title, style = 0, width = 2, label = true) {
@@ -643,7 +665,8 @@ function tradeMarkers(t, bars) {
 /* ============================================================ chart tab */
 const CUR = {
   sym: null, C: null, mode: 'view', S: null, lock: null, poll: 0,
-  range: store.get(K.range, 63), pills: []
+  range: store.get(K.range, 63), pills: [],
+  tool: null, draft: null, ruler: null, selDraw: null
 };
 
 function cleanSym(s) {
@@ -952,7 +975,7 @@ async function openSymbol(raw, opts = {}) {
   const sym = cleanSym(raw);
   if (!sym) return;
   if (!opts.stay) goTab('chart');
-  if (CUR.sym !== sym) { CUR.mode = 'view'; CUR.S = null; }
+  if (CUR.sym !== sym) { CUR.mode = 'view'; CUR.S = null; CUR.ruler = null; CUR.selDraw = null; if (CUR.tool) cancelTool(); }
   CUR.sym = sym;
   $('#q').value = '';
   $('#q').blur();
@@ -1037,6 +1060,7 @@ function showMsg(html) { const m = $('#chartMsg'); m.innerHTML = html; m.hidden 
 function hideMsg() { $('#chartMsg').hidden = true; setTools(true); }
 function setTools(on) {
   document.querySelectorAll('.toolbar button').forEach(b => { b.disabled = !on; });
+  $('.toolbar').classList.toggle('off', !on);
 }
 
 function ensureChart() {
@@ -1053,6 +1077,9 @@ function ensureChart() {
     }
   });
   C.chart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(layoutPills));
+  C.candles.attachPrimitive(DRAW);
+  bindChartTaps();
+  C.chart.subscribeCrosshairMove(onChartMove);
 }
 
 function clearChart() {
@@ -1092,8 +1119,6 @@ function drawMain(resetRange) {
   drawOverlays();
   paintHead();
   paintLegend();
-  const rsiBtn = document.getElementById('rsiTool');
-  if (rsiBtn) rsiBtn.classList.toggle('on', !!store.get(K.rsi));
 }
 
 function setRange(n) {
@@ -1109,10 +1134,10 @@ function setRange(n) {
   document.querySelectorAll('#range button').forEach(b => b.classList.toggle('on', +b.dataset.n === n));
 }
 
-function toggleRsi(btn) {
+function toggleRsi() {
   const on = !store.get(K.rsi);
   store.set(K.rsi, on);
-  btn.classList.toggle('on', on);
+  renderMaMenu();
   const C = CUR.C;
   if (!C || !C.rsi) return;
   if (on) {
@@ -1329,6 +1354,266 @@ function addAlertLine() {
   toast(ghToken() ? 'גרור את ההתראה למחיר הרצוי' : 'התראה נוספה — חבר GitHub כדי שתגיע ל-ntfy');
 }
 
+/* ------------------------------------------------------- averages menu */
+function renderMaMenu() {
+  const box = $('#maMenu .more-m');
+  if (!box) return;
+  const row = (on, label, sw, act, hi) =>
+    `<div class="ma-row"><button type="button" class="ma-on${on ? ' on' : ''}" aria-pressed="${on}" onclick="${act}">` +
+    `<span class="ck" aria-hidden="true"></span>${sw ? `<i style="background:var(--${sw})"></i>` : ''}${label}</button>${hi || ''}</div>`;
+  box.innerHTML = MAS.map(m => {
+    const on = MASET.on.includes(m.k), hi = MASET.hi.includes(m.k);
+    return row(on, maName(m), m.tok, `toggleMa('${m.k}')`,
+      `<button type="button" class="ma-hi${hi ? ' on' : ''}" aria-pressed="${hi}" onclick="toggleMaHi('${m.k}')">הדגש</button>`);
+  }).join('') + row(!!store.get(K.rsi), 'RSI 14', '', 'toggleRsi()');
+}
+function setMas(on, hi) {
+  MASET = { on: MAS.map(m => m.k).filter(k => on.includes(k)), hi: hi.filter(k => on.includes(k)) };
+  store.set(K.mas, MASET);
+  queueState();
+  renderMaMenu();
+  if (CUR.C && CANDLES[CUR.sym]) { paintMas(CUR.C, barsOf(CUR.sym)); paintLegend(); }
+}
+function toggleMa(k) {
+  const on = MASET.on.includes(k) ? MASET.on.filter(x => x !== k) : MASET.on.concat(k);
+  setMas(on, MASET.hi);
+}
+function toggleMaHi(k) {
+  const hi = MASET.hi.includes(k) ? MASET.hi.filter(x => x !== k) : MASET.hi.concat(k);
+  setMas(MASET.on.includes(k) ? MASET.on : MASET.on.concat(k), hi);
+}
+
+/* ------------------------------------------------------------- drawings
+   Trend lines and rays are kept per symbol; the ruler is only for now.
+   A point is a bar (its date, plus bars past the last one) and a price, so
+   it stays put as new days come in. The magnet pulls a tap to the bar's
+   high, low, open or close when one is close. */
+const TOOL_HINT = { trend: 'קו מגמה', ray: 'קרן', ruler: 'סרגל' };
+const DRAW = {
+  req: null,
+  attached(p) { DRAW.req = p.requestUpdate; },
+  detached() { DRAW.req = null; },
+  updateAllViews() {},
+  paneViews() { return DRAW.views; },
+  views: [{ zOrder: () => 'top',
+            renderer: () => ({ draw: tgt => tgt.useMediaCoordinateSpace(s => paintDraws(s.context, s.mediaSize)) }) }]
+};
+const redraw = () => { if (DRAW.req) DRAW.req(); };
+
+function toAnchor(i, p) {
+  const bars = barsOf(CUR.sym), last = bars.length - 1;
+  const j = clamp(i, 0, last);
+  return { t: bars[j].time, o: i - j, p: Math.round(p * 1e4) / 1e4 };
+}
+function anchorIdx(a) {
+  const bars = barsOf(CUR.sym);
+  let lo = 0, hi = bars.length - 1;            // first bar on or after the date
+  while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].time < a.t) lo = m + 1; else hi = m; }
+  return lo + (a.o || 0);
+}
+function anchorXY(a) {
+  const C = CUR.C;
+  const x = C.chart.timeScale().logicalToCoordinate(anchorIdx(a));
+  const y = C.candles.priceToCoordinate(a.p);
+  return x == null || y == null ? null : { x, y };
+}
+function pointAnchor(param) {
+  const C = CUR.C, bars = barsOf(CUR.sym);
+  if (!param.point || param.logical == null || !bars.length) return null;
+  const i = Math.round(param.logical);
+  let p = C.candles.coordinateToPrice(param.point.y);
+  if (p == null) return null;
+  const b = bars[i];
+  if (b) {
+    let best = 16;
+    [b.high, b.low, b.open, b.close].forEach(v => {
+      const d = Math.abs(C.candles.priceToCoordinate(v) - param.point.y);
+      if (d < best) { best = d; p = v; }
+    });
+  }
+  return toAnchor(i, p);
+}
+/* Where a drawing starts and ends on screen; a ray runs off the edge. */
+function drawEnds(d) {
+  const a = anchorXY(d.a), b = anchorXY(d.b);
+  if (!a || !b) return null;
+  let e = b;
+  if (d.k === 'ray') {
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len) e = { x: a.x + dx / len * 1e4, y: a.y + dy / len * 1e4 };
+  }
+  return { a, b, e };
+}
+function segDist(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+  const t = L ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L, 0, 1) : 0;
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+function paintDraws(ctx, size) {
+  const C = CUR.C;
+  if (!C || !CUR.sym || !CANDLES[CUR.sym]) return;
+  const T = C.T;
+  const dot = (pt, col) => {
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.5, 0, 7);
+    ctx.fillStyle = T.bg; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
+  };
+  let del = null;
+  const list = (DRAWS[CUR.sym] || []).concat(CUR.draft && CUR.draft.k !== 'ruler' ? [CUR.draft] : []);
+  list.forEach(d => {
+    const g = drawEnds(d);
+    if (!g) return;
+    const sel = d.id && d.id === CUR.selDraw;
+    ctx.strokeStyle = T.ink;
+    ctx.lineWidth = sel ? 2.5 : 1.5;
+    ctx.setLineDash(d === CUR.draft ? [6, 4] : []);
+    ctx.beginPath(); ctx.moveTo(g.a.x, g.a.y); ctx.lineTo(g.e.x, g.e.y); ctx.stroke();
+    ctx.setLineDash([]);
+    if (sel || d === CUR.draft) { dot(g.a, T.ink); if (d.a !== d.b) dot(g.b, T.ink); }
+    if (sel) del = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 };
+  });
+  const r = CUR.ruler || (CUR.draft && CUR.draft.k === 'ruler' ? CUR.draft : null);
+  if (r) paintRuler(ctx, size, r, T, C.font);
+  // The delete button follows the selected line.
+  const btn = $('#drawDel');
+  btn.hidden = !del;
+  if (del) {
+    btn.style.left = clamp(del.x, 40, size.width - 40) + 'px';
+    btn.style.top = clamp(del.y - 30, 18, size.height - 18) + 'px';
+  }
+}
+
+function paintRuler(ctx, size, r, T, font) {
+  const a = anchorXY(r.a), b = anchorXY(r.b);
+  if (!a || !b) return;
+  const up = r.b.p >= r.a.p, col = up ? T.up : T.down;
+  const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+  ctx.globalAlpha = 0.14; ctx.fillStyle = col; ctx.fillRect(x0, y0, w, h);
+  ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  if (r.a === r.b) return;
+  const dp = r.b.p - r.a.p, pct = r.a.p ? dp / r.a.p * 100 : 0;
+  const n = Math.round(anchorIdx(r.b) - anchorIdx(r.a));
+  const at = atr(barsOf(CUR.sym));
+  const l1 = (dp >= 0 ? '+' : '−') + fmt(Math.abs(dp)) + '  (' + (pct >= 0 ? '+' : '−') + fmt(Math.abs(pct)) + '%)';
+  const l2 = Math.abs(n) + ' נרות' + (at ? ' · ' + fmt(Math.abs(dp) / at, 1) + ' ATR' : '');
+  ctx.font = '600 12px ' + font;
+  const bw = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width) + 20, bh = 40;
+  const bx = clamp((a.x + b.x) / 2 - bw / 2, 4, size.width - bw - 4);
+  const by = clamp(up ? y0 - bh - 6 : y0 + h + 6, 4, size.height - bh - 4);
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
+  ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(l1, bx + bw / 2, by + 13);
+  ctx.direction = 'rtl';
+  ctx.fillText(l2, bx + bw / 2, by + 28);
+  ctx.direction = 'ltr';
+}
+
+function drawHint(text) {
+  const el = $('#drawHint');
+  el.hidden = !text;
+  if (text) el.querySelector('span').textContent = text;
+}
+function pickTool(k) {
+  document.querySelectorAll('details.more[open]').forEach(d => { d.open = false; });
+  if (!CUR.C || !CANDLES[CUR.sym]) return;
+  CUR.tool = k; CUR.draft = null; CUR.ruler = null; CUR.selDraw = null;
+  drawHint(TOOL_HINT[k] + ': ' + (WIDE.matches ? 'לחץ' : 'הקש') + ' על נקודת ההתחלה');
+  redraw();
+}
+function cancelTool() {
+  CUR.tool = null; CUR.draft = null;
+  drawHint('');
+  redraw();
+}
+function onChartClick(param) {
+  if (!CUR.C || !CANDLES[CUR.sym]) return;
+  const pt = pointAnchor(param);
+  const shift = param.sourceEvent && param.sourceEvent.shiftKey;
+  if (!CUR.tool && shift && pt) pickTool('ruler');     // Shift+click measures, as on most chart sites
+  if (CUR.tool) {
+    if (!pt) return;
+    if (!CUR.draft) {
+      CUR.draft = { k: CUR.tool, a: pt, b: pt };
+      drawHint(TOOL_HINT[CUR.tool] + ': ' + (WIDE.matches ? 'לחץ' : 'הקש') + ' על נקודת הסיום');
+      haptic(5);
+    } else {
+      const d = CUR.draft;
+      if (d.k === 'ruler') CUR.ruler = { k: 'ruler', a: d.a, b: pt };
+      else if (pt.t !== d.a.t || pt.o !== d.a.o || pt.p !== d.a.p) {
+        (DRAWS[CUR.sym] = DRAWS[CUR.sym] || []).push({ id: uid(), k: d.k, a: d.a, b: pt });
+        saveDraws();
+      }
+      haptic(8);
+      cancelTool();
+    }
+    redraw();
+    return;
+  }
+  // No tool: a tap clears the ruler, or picks the line under it.
+  CUR.ruler = null;
+  CUR.selDraw = null;
+  if (param.point) {
+    let best = 12;
+    (DRAWS[CUR.sym] || []).forEach(d => {
+      const g = drawEnds(d);
+      const dist = g ? segDist(param.point, g.a, g.e) : 1e9;
+      if (dist < best) { best = dist; CUR.selDraw = d.id; }
+    });
+  }
+  redraw();
+}
+/* The chart's own click event drops a second click that comes quickly, so
+   taps are read here: a short press that did not move (a drag pans). */
+function bindChartTaps() {
+  const el = $('#chart');
+  if (el.dataset.taps) return;
+  el.dataset.taps = '1';
+  let down = null;
+  el.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; CUR.touch = e.pointerType === 'touch'; }, true);
+  el.addEventListener('pointerup', e => {
+    const d = down;
+    down = null;
+    if (!d || !CUR.C || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 600) return;
+    const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const pane = CUR.C.chart.paneSize();
+    if (x > pane.width || y > pane.height) return;
+    onChartClick({ point: { x, y }, logical: CUR.C.chart.timeScale().coordinateToLogical(x), sourceEvent: e });
+  }, true);
+}
+function onChartMove(param) {
+  if (!CUR.draft || !param.point || CUR.touch) return;     // by touch the line waits for the second tap
+  const pt = pointAnchor(param);
+  if (pt) { CUR.draft.b = pt; redraw(); }
+}
+function deleteDraw() {
+  DRAWS[CUR.sym] = (DRAWS[CUR.sym] || []).filter(d => d.id !== CUR.selDraw);
+  if (!DRAWS[CUR.sym].length) delete DRAWS[CUR.sym];
+  CUR.selDraw = null;
+  saveDraws();
+  redraw();
+  toast('הקו נמחק');
+}
+function clearDraws(btn) {
+  const n = (DRAWS[CUR.sym] || []).length + (CUR.ruler ? 1 : 0);
+  if (!n) { btn.closest('details').open = false; toast('אין ציורים בגרף הזה'); return; }
+  if (!confirmTap(btn, 'למחוק ' + n + '?')) return;
+  btn.closest('details').open = false;
+  delete DRAWS[CUR.sym];
+  CUR.ruler = null; CUR.selDraw = null;
+  saveDraws();
+  redraw();
+  toast('הציורים נמחקו');
+}
+document.addEventListener('keydown', e => {
+  if (TAB !== 'chart' || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === 'Escape' && (CUR.tool || CUR.ruler || CUR.selDraw)) { CUR.ruler = null; CUR.selDraw = null; cancelTool(); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && CUR.selDraw) { e.preventDefault(); deleteDraw(); }
+});
+
 function paintHead() {
   const sym = CUR.sym;
   if (!sym) return;
@@ -1360,10 +1645,13 @@ function paintLegend() {
   const bars = barsOf(sym);
   if (!bars.length) { $('#cLegend').innerHTML = ''; return; }
   const cl = bars.map(b => b.close);
-  const parts = MA_DEF.map(([kind, n, tok, name]) => {
-    const arr = kind === 'ema' ? emaArr(cl, n) : smaArr(cl, n);
+  // Tap an average to highlight it.
+  const parts = MAS.filter(m => MASET.on.includes(m.k)).map(m => {
+    const arr = maArr(m, cl);
     const v = arr[arr.length - 1];
-    return v == null ? '' : `<span><i style="background:${C.T[tok]}"></i>${name} ${fmt(v)}</span>`;
+    const hi = MASET.hi.includes(m.k);
+    return v == null ? '' : `<button type="button" class="lg${hi ? ' hi' : ''}" aria-pressed="${hi}" onclick="toggleMaHi('${m.k}')">` +
+      `<i style="background:${C.T[m.tok]}"></i>${maName(m)} ${fmt(v)}</button>`;
   });
   const a = atr(bars);
   if (a) parts.push(`<span>ATR ${fmt(a)}</span>`);
@@ -1782,6 +2070,7 @@ function initSheet() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && DETAIL) closeDetail(); });
   // A ⋯ menu closes when you tap anywhere else.
   document.addEventListener('click', e => {
+    if (!e.target.isConnected) return;     // a menu that re-rendered under the tap stays open
     document.querySelectorAll('details.more[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
   });
 }
@@ -2247,7 +2536,7 @@ async function mountMini(key, sym, o) {
     return;
   }
   el.innerHTML = '';
-  const C = makeChart(el, { volume: false, mas: 2 });
+  const C = makeChart(el, { volume: false });
   MINIS.set(key, C);
   if (!o.bars) requestAnimationFrame(paintActiveLive);   // trail chips need these candles
   const bars = o.bars || barsOf(sym);
@@ -2841,7 +3130,7 @@ let SST_RUN = null, SST_AGAIN = false, SST_TIMER = 0;
 
 function localState() {
   return { setups: SETUPS, trades: TRADES, alerts: ALERTS, watchlist: WATCHLIST, lines: LINES,
-           risk: store.get(K.risk, null), api: store.get(K.api, '') || '' };
+           draws: DRAWS, mas: MASET, risk: store.get(K.risk, null), api: store.get(K.api, '') || '' };
 }
 
 const J = v => v === undefined ? undefined : JSON.stringify(v);
@@ -2879,17 +3168,24 @@ function mergeState(base, local, remote) {
   const first = !base;
   base = base || {};
   const id = x => x.id, self = x => x;
-  const lines = {};
-  new Set([...Object.keys(local.lines || {}), ...Object.keys(remote.lines || {})]).forEach(sym => {
-    const v = merge3List((base.lines || {})[sym], (local.lines || {})[sym], (remote.lines || {})[sym], id, first);
-    if (v.length) lines[sym] = v;
-  });
+  const perSym = k => {
+    const out = {};
+    // A device still on an older version leaves the key out: that is no change, not a delete.
+    const rem = (remote[k] === undefined ? base[k] : remote[k]) || {};
+    new Set([...Object.keys(local[k] || {}), ...Object.keys(rem)]).forEach(sym => {
+      const v = merge3List((base[k] || {})[sym], (local[k] || {})[sym], rem[sym], id, first);
+      if (v.length) out[sym] = v;
+    });
+    return out;
+  };
   return {
     setups: merge3List(base.setups, local.setups, remote.setups, id, first),
     trades: merge3List(base.trades, local.trades, remote.trades, id, first),
     alerts: merge3List(base.alerts, local.alerts, remote.alerts, id, first),
     watchlist: merge3List(base.watchlist, local.watchlist, remote.watchlist, self, first),
-    lines,
+    lines: perSym('lines'),
+    draws: perSym('draws'),
+    mas: pick3(base.mas, local.mas, remote.mas, first) || MA_DEFAULT,
     risk: pick3(base.risk, local.risk, remote.risk, first) ?? null,
     api: pick3(base.api, local.api, remote.api, first) ?? ''
   };
@@ -2899,6 +3195,9 @@ function applyState(st) {
   SETUPS = st.setups; TRADES = st.trades; ALERTS = st.alerts; LINES = st.lines; WATCHLIST = st.watchlist;
   store.set(K.setups, SETUPS); store.set(K.trades, TRADES); store.set(K.alerts, ALERTS);
   store.set(K.lines, LINES); store.set(K.watchlist, WATCHLIST);
+  DRAWS = st.draws || {}; MASET = st.mas || MA_DEFAULT;
+  store.set(K.draws, DRAWS); store.set(K.mas, MASET);
+  renderMaMenu();
   store.set(K.risk, st.risk); store.set(K.api, st.api);
   queueSync();                     // the alert file follows what changed
   paintDot();
@@ -3257,6 +3556,7 @@ function boot() {
     if (!WIDE.matches) backToList();
     $('#q').focus();
   });
+  renderMaMenu();
   paintSync();
   syncState();
   loadTickers(true);

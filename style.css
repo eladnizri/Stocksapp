@@ -29,6 +29,10 @@
   --ma1: #0b9e98;
   --ma2: #d98a1c;
   --ma3: #8a63d2;
+  --ma4: #8d6e63;
+  --ma5: #c2185b;
+  --ma6: #7a9a01;
+  --ma7: #0288d1;
   --vol-up: rgba(8, 153, 129, .25);
   --vol-down: rgba(242, 54, 69, .25);
   --shadow: 0 1px 2px rgba(19, 23, 34, .04);
@@ -69,6 +73,14 @@
     --ma1: #3ccfc6;
     --ma2: #f2a54b;
     --ma3: #a98bff;
+  --ma4: #bcaaa4;
+  --ma5: #f06292;
+  --ma6: #b5d334;
+  --ma7: #4fc3f7;
+    --ma4: #bcaaa4;
+    --ma5: #f06292;
+    --ma6: #b5d334;
+    --ma7: #4fc3f7;
     --vol-up: rgba(34, 171, 148, .25);
     --vol-down: rgba(247, 82, 95, .25);
     --shadow: none;
@@ -521,6 +533,50 @@ button { cursor: pointer; }
 .tool:active { transform: scale(.96); }
 .tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .tool.on { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-soft); }
+
+/* Drawing and averages menus open from toolbar buttons. */
+.tool-m > summary.tool { width: 100%; cursor: pointer; }
+.tool-m[open] > summary.tool { background: var(--primary-soft); color: var(--primary); }
+#drawMenu .more-m, #maMenu .more-m { inset-inline-end: auto; inset-inline-start: 0; transform-origin: bottom right; }
+.tool-m .more-m button { display: flex; align-items: center; gap: 10px; }
+.tool-m .more-m svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
+.toolbar.off summary { opacity: .4; pointer-events: none; }
+.ma-m { min-width: 244px; }
+.ma-row { display: flex; align-items: center; gap: 4px; }
+.ma-row .ma-on { flex: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ma-on .ck {
+  width: 20px; height: 20px; border-radius: 6px; flex: none;
+  border: 1.5px solid var(--line-strong); display: grid; place-items: center;
+}
+.ma-on.on .ck { background: var(--ink); border-color: var(--ink); }
+.ma-on.on .ck::after { content: ''; width: 9px; height: 5px; margin-top: -2px; border: solid var(--surface); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.ma-on i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.ma-on:not(.on) { color: var(--muted); }
+.more-m .ma-hi { flex: none; min-height: 36px; padding: 0 10px; font-size: .8125rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; }
+.more-m .ma-hi.on { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.legend .lg {
+  border: 0; background: none; padding: 2px 4px; margin: -2px -4px; border-radius: 6px;
+  font: inherit; color: inherit; cursor: pointer;
+}
+.legend .lg.hi { color: var(--ink); font-weight: 700; background: var(--surface-2); }
+.draw-hint {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4;
+  display: flex; align-items: center; gap: 10px; direction: rtl; white-space: nowrap;
+  padding: 4px 4px 4px 4px; padding-inline-start: 14px; border-radius: 999px;
+  background: var(--ink); color: var(--surface); font-size: .8125rem; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
+}
+.draw-hint button {
+  min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: rgba(127, 127, 127, .3); color: inherit; font: inherit;
+}
+.draw-del {
+  position: absolute; z-index: 4; transform: translate(-50%, -50%);
+  min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--loss); color: #fff; font: inherit; font-size: .8125rem; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+}
+.draw-del::before { content: ''; position: absolute; inset: -6px; }
 
 /* ---------------------------------------------------------------- setup */
 .levels3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
