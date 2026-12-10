@@ -16,7 +16,9 @@ const K = {
   lines: 'sw_lines', recent: 'sw_recent', theme: 'sw_theme', watchlist: 'sw_watchlist',
   range: 'sw_range', rsi: 'sw_rsi', dirty: 'sw_dirty', synced: 'sw_synced',
   // Carried over from the previous app: the token, the risk settings, the key.
-  risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api'
+  risk: 'sa_risk', gh: 'sa_gh', api: 'sa_api',
+  // Device sync: the encryption key, and the state as last agreed with the other device.
+  skey: 'sw_skey', sbase: 'sw_sbase'
 };
 const OLD_KEYS = ['sa_alerts', 'sa_snap', 'sa_trades', 'sa_setups', 'sa_watch',
                   'sa_folds', 'sa_dirty', 'sa_guide'];
@@ -151,10 +153,10 @@ let RECENT = store.get(K.recent, {});     // {SYM: lastOpened}
 let WATCHLIST = store.get(K.watchlist, []);   // [SYM, ...] persisted watchlist
 
 function saveSetups() { store.set(K.setups, SETUPS); changed(); }
-function saveTrades(quiet) { store.set(K.trades, TRADES); if (!quiet) changed(); }
+function saveTrades(quiet) { store.set(K.trades, TRADES); if (!quiet) changed(); else queueState(); }
 function saveAlerts() { store.set(K.alerts, ALERTS); changed(); }
-function saveLines() { store.set(K.lines, LINES); }
-function changed() { queueSync(); paintDot(); }
+function saveLines() { store.set(K.lines, LINES); queueState(); }
+function changed() { queueSync(); queueState(); paintDot(); }
 
 function riskCfg() {
   const r = store.get(K.risk, {}) || {};
@@ -260,9 +262,9 @@ async function loadFinnhub() {
 }
 
 function startPolling() {
-  setInterval(() => { if (!document.hidden) { loadTickers(); loadFinnhub(); } }, 60e3);
+  setInterval(() => { if (!document.hidden) { loadTickers(); loadFinnhub(); syncState(); } }, 60e3);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) { loadTickers(true); loadFinnhub(); }
+    if (!document.hidden) { loadTickers(true); loadFinnhub(); syncState(); }
   });
 }
 
@@ -691,6 +693,7 @@ function setWatchlist(next) {
   const before = chartSymbols().join();
   WATCHLIST = next;
   store.set(K.watchlist, WATCHLIST);
+  queueState();
   if (chartSymbols().join() !== before) queueSync();
 }
 
@@ -2581,12 +2584,14 @@ function saveRisk() {
   const a = num($('#s-acct')), p = num($('#s-pct'));
   if (isFinite(p) && (p <= 0 || p > 10)) { toast('אחוז סיכון בין 0.1 ל-10'); return; }
   store.set(K.risk, { acct: isFinite(a) && a > 0 ? a : null, pct: isFinite(p) ? p : null });
+  queueState();
   paintRiskHint();
   toast('נשמר');
 }
 
 function saveApi() {
   store.set(K.api, $('#s-api').value.trim());
+  queueState();
   toast($('#s-api').value.trim() ? 'מפתח נשמר' : 'המפתח הוסר');
   loadFinnhub();
 }
@@ -2643,18 +2648,23 @@ function ghError(status) {
   e.status = status;
   return e;
 }
-function ghGet(token) {
-  return fetch(GH_REPO_API + '/contents/' + GH_PATH + '?t=' + Date.now(), { headers: ghHeaders(token), cache: 'no-store' })
+function ghGet(token, path = GH_PATH) {
+  const url = GH_REPO_API + '/contents/' + path + '?t=' + Date.now();
+  return fetch(url, { headers: ghHeaders(token), cache: 'no-store' })
     .then(r => {
       if (r.status === 404) return { sha: null, text: null };
       if (!r.ok) throw ghError(r.status);
-      return r.json().then(d => ({ sha: d.sha, text: b64decode(d.content) }));
+      return r.json().then(d => d.content || !d.size ? { sha: d.sha, text: b64decode(d.content) }
+        // Over 1MB the API leaves content out; the raw form still serves it.
+        : fetch(url, { headers: { ...ghHeaders(token), Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' })
+            .then(x => { if (!x.ok) throw ghError(x.status); return x.text(); })
+            .then(text => ({ sha: d.sha, text })));
     });
 }
-function ghPut(token, text, sha) {
-  const body = { message: 'Update alerts from the app', content: b64encode(text) };
+function ghPut(token, text, sha, path = GH_PATH, message = 'Update alerts from the app') {
+  const body = { message, content: b64encode(text) };
   if (sha) body.sha = sha;
-  return fetch(GH_REPO_API + '/contents/' + GH_PATH, {
+  return fetch(GH_REPO_API + '/contents/' + path, {
     method: 'PUT', headers: ghHeaders(token), body: JSON.stringify(body)
   }).then(r => { if (!r.ok) throw ghError(r.status); return r.json(); });
 }
@@ -2733,8 +2743,12 @@ function syncNow() {
 function paintSync() {
   const b = $('#syncBadge');
   if (b) {
-    const map = { none: ['', ''], syncing: ['מסנכרן…', ''], ok: ['מסונכרן', 'ok'], err: ['שגיאה', 'err'] };
-    const [txt, c] = ghToken() ? (map[SYNC.state] || map.none) : ['לא מחובר', 'warn'];
+    const map = { none: ['', ''], syncing: ['מסנכרן…', ''], ok: ['מסונכרן', 'ok'], err: ['שגיאה', 'err'],
+                  needcode: ['חסר קוד חיבור', 'warn'], badkey: ['חסר קוד חיבור', 'warn'] };
+    // The worse of the two syncs: the alert file and the device state.
+    const rank = ['err', 'needcode', 'badkey', 'syncing', 'ok', 'none'];
+    const st = rank.indexOf(SST.state) < rank.indexOf(SYNC.state) ? SST.state : SYNC.state;
+    const [txt, c] = ghToken() ? (map[st] || map.none) : ['לא מחובר', 'warn'];
     b.textContent = txt;
     b.className = 'badge ' + c;
   }
@@ -2743,21 +2757,40 @@ function paintSync() {
 
 function renderGh() {
   const box = $('#ghBox');
+  if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // mid-paste
   if (!ghToken()) {
-    box.innerHTML = `<p class="hint">החיבור שולח את ההתראות לשרת, שמעביר אותן ל-ntfy, ומבקש ממנו נרות למניות חדשות.
-      צריך טוקן מסוג fine-grained עם הרשאת ${ltr('<b>Contents: Read and write</b>')} ל-repo של האפליקציה.</p>
-      <div class="frow"><label class="fld"><span>טוקן</span>
-        <input id="ghTok" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label></div>
+    box.innerHTML = `<p class="hint">החיבור שולח את ההתראות לשרת, שמעביר אותן ל-ntfy, מבקש ממנו נרות למניות חדשות
+      ומסנכרן את הנתונים בין הטלפון למחשב. צריך טוקן מסוג fine-grained עם הרשאת ${ltr('<b>Contents: Read and write</b>')} ל-repo של האפליקציה.
+      במכשיר שני, הדבק כאן את <b>קוד החיבור</b> מההגדרות של המכשיר הראשון.</p>
+      <div class="frow"><label class="fld"><span>טוקן או קוד חיבור</span>
+        <input id="ghTok" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_… או SW1.…"></label></div>
       <div class="fld-err" id="ghErr"></div>
       <div class="btns"><button class="btn" onclick="connectGh(this)">חבר</button>
         <a class="btn ghost" href="${GH_TOKEN_URL}" target="_blank" rel="noopener">צור טוקן</a></div>`;
     return;
   }
-  const when = SYNC.at ? ' · ' + new Date(SYNC.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
-  box.innerHTML = `<div class="gh-state">${SYNC.state === 'err' ? '<span class="down">' + esc(SYNC.msg) + '</span>'
-      : SYNC.state === 'syncing' ? 'מסנכרן…' : 'מחובר' + (SYNC.state === 'ok' ? ' · סונכרן' + when : '')}</div>
-    <div class="btns"><button class="btn ghost" onclick="syncNow()">סנכרן עכשיו</button>
-      <button class="btn text" onclick="if (confirmTap(this,'לנתק? לחץ שוב')) disconnectGh()">נתק</button></div>`;
+  const at = Math.max(SYNC.at || 0, SST.at || 0);
+  const when = at ? ' · ' + new Date(at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
+  const err = SYNC.state === 'err' ? SYNC.msg : SST.state === 'err' ? SST.msg : '';
+  const busyNow = SYNC.state === 'syncing' || SST.state === 'syncing';
+  const pair = SST.state === 'needcode' || SST.state === 'badkey'
+    ? `<div class="pair"><div class="trail-t">חיבור למכשיר השני</div>
+        <p class="hint">${SST.state === 'needcode'
+          ? 'יש כבר נתונים מסונכרנים ממכשיר אחר. כדי לקבל אותם כאן, הדבק את קוד החיבור מההגדרות שם.'
+          : 'הנתונים המסונכרנים נעולים במפתח אחר. הדבק את קוד החיבור מהמכשיר שבו הנתונים שלך.'}</p>
+        <div class="frow"><label class="fld"><span>קוד חיבור</span>
+          <input id="pairIn" autocomplete="off" spellcheck="false" placeholder="SW1.…"></label></div>
+        <div class="fld-err" id="pairErr"></div>
+        <div class="btns"><button class="btn" onclick="usePair(this)">חבר את המכשיר</button></div></div>`
+    : store.get(K.skey, '') ? `<div class="pair"><div class="trail-t">מכשיר נוסף</div>
+        <p class="hint">לסנכרון עם מחשב או טלפון נוסף: העתק את קוד החיבור והדבק אותו שם בהגדרות, בשדה הטוקן.
+          הקוד נותן גישה מלאה לנתונים, אז שלח אותו רק לעצמך.</p>
+        <div class="btns"><button class="btn ghost" onclick="copyPair(this)">העתק קוד חיבור</button></div>
+        <input id="pairOut" class="pair-out" readonly hidden aria-label="קוד חיבור"></div>` : '';
+  box.innerHTML = `<div class="gh-state">${err ? '<span class="down">' + esc(err) + '</span>'
+      : busyNow ? 'מסנכרן…' : 'מחובר' + (SYNC.state === 'ok' || SST.state === 'ok' ? ' · סונכרן' + when : '')}</div>
+    <div class="btns"><button class="btn ghost" onclick="syncNow(); syncState()">סנכרן עכשיו</button>
+      <button class="btn text" onclick="if (confirmTap(this,'לנתק? לחץ שוב')) disconnectGh()">נתק</button></div>${pair}`;
 }
 
 function connectGh(btn) {
@@ -2765,13 +2798,17 @@ function connectGh(btn) {
   const v = $('#ghTok').value.trim();
   const err = $('#ghErr');
   if (!v) { err.textContent = 'הדבק טוקן'; return; }
+  const pair = readPairCode(v);
+  if (v.startsWith(PAIR_PREFIX) && !pair) { err.textContent = 'קוד החיבור לא תקין. העתק אותו שוב מהמכשיר השני'; return; }
+  const token = pair ? pair.t : v;
   err.textContent = '';
   btn.textContent = 'בודק…';
-  ghVerify(v).then(() => {
-    store.set(K.gh, v);
+  ghVerify(token).then(() => {
+    store.set(K.gh, token);
     store.set(K.synced, '');
-    toast('GitHub מחובר');
-    return syncNow();
+    if (pair) { store.set(K.skey, pair.k); store.set(K.sbase, null); }
+    toast(pair ? 'מחובר · מביא את הנתונים מהמכשיר השני' : 'GitHub מחובר');
+    return syncState().then(() => syncNow());
   }).catch(e => { err.textContent = e.message || 'אין חיבור'; })
     .finally(() => { renderGh(); paintSync(); });
 }
@@ -2779,8 +2816,215 @@ function connectGh(btn) {
 function disconnectGh() {
   store.set(K.gh, '');
   SYNC = { state: 'none', msg: '' };
+  SST = { state: 'none', msg: '' };
   renderGh();
   paintSync();
+}
+
+
+/* ======================================================= device sync
+   The phone and the computer share one file in the repo, data/state.enc:
+   setups, trades, alerts, the watchlist, chart lines and the settings that
+   belong to the person (risk, Finnhub key) rather than to the screen.
+
+   The repo is public, so the file is encrypted (AES-GCM) with a random key
+   that only the devices hold. The first device to sync makes the key; the
+   other gets it, with the GitHub token, from a pairing code in Settings.
+
+   Each sync merges three ways, per record, against the copy both devices
+   last agreed on (K.sbase): a change on either side since then is kept, a
+   record changed on both keeps this device's version, and an edit beats a
+   delete, so nothing typed on one device is lost to the other. */
+const STATE_PATH = 'data/state.enc';
+const PAIR_PREFIX = 'SW1.';
+let SST = { state: 'none', msg: '' };      // none | ok | syncing | needcode | badkey | err
+let SST_RUN = null, SST_AGAIN = false, SST_TIMER = 0;
+
+function localState() {
+  return { setups: SETUPS, trades: TRADES, alerts: ALERTS, watchlist: WATCHLIST, lines: LINES,
+           risk: store.get(K.risk, null), api: store.get(K.api, '') || '' };
+}
+
+const J = v => v === undefined ? undefined : JSON.stringify(v);
+/* One value, three ways. `first` (no base yet: this device is joining)
+   lets the other device's copy win a conflict instead of this one's. */
+function pick3(b, l, r, first) {
+  const jb = J(b), jl = J(l), jr = J(r);
+  if (jl === jr || jr === jb) return l;
+  if (jl === jb) return r;
+  if (l === undefined) return r;
+  if (r === undefined) return l;
+  return first ? r : l;
+}
+/* A list, by key. Order follows this device unless only the other changed;
+   records new from the other device go first, where the app adds its own. */
+function merge3List(b, l, r, key, first) {
+  b = b || []; l = l || []; r = r || [];
+  if (J(l) === J(b) && !first) return r;
+  if (J(r) === J(b) || J(l) === J(r)) return l;
+  const map = a => new Map(a.map(x => [key(x), x]));
+  const B = map(b), L = map(l), R = map(r);
+  const fresh = r.filter(x => !L.has(key(x)) && !B.has(key(x)));
+  const order = fresh.concat(l, r.filter(x => !L.has(key(x)) && B.has(key(x))));
+  const seen = new Set(), out = [];
+  order.forEach(x => {
+    const k = key(x);
+    if (seen.has(k)) return;
+    seen.add(k);
+    const v = pick3(B.get(k), L.get(k), R.get(k), first);
+    if (v !== undefined) out.push(v);
+  });
+  return out;
+}
+function mergeState(base, local, remote) {
+  const first = !base;
+  base = base || {};
+  const id = x => x.id, self = x => x;
+  const lines = {};
+  new Set([...Object.keys(local.lines || {}), ...Object.keys(remote.lines || {})]).forEach(sym => {
+    const v = merge3List((base.lines || {})[sym], (local.lines || {})[sym], (remote.lines || {})[sym], id, first);
+    if (v.length) lines[sym] = v;
+  });
+  return {
+    setups: merge3List(base.setups, local.setups, remote.setups, id, first),
+    trades: merge3List(base.trades, local.trades, remote.trades, id, first),
+    alerts: merge3List(base.alerts, local.alerts, remote.alerts, id, first),
+    watchlist: merge3List(base.watchlist, local.watchlist, remote.watchlist, self, first),
+    lines,
+    risk: pick3(base.risk, local.risk, remote.risk, first) ?? null,
+    api: pick3(base.api, local.api, remote.api, first) ?? ''
+  };
+}
+
+function applyState(st) {
+  SETUPS = st.setups; TRADES = st.trades; ALERTS = st.alerts; LINES = st.lines; WATCHLIST = st.watchlist;
+  store.set(K.setups, SETUPS); store.set(K.trades, TRADES); store.set(K.alerts, ALERTS);
+  store.set(K.lines, LINES); store.set(K.watchlist, WATCHLIST);
+  store.set(K.risk, st.risk); store.set(K.api, st.api);
+  queueSync();                     // the alert file follows what changed
+  paintDot();
+  if (DETAIL && !(DETAIL.k === 't' ? findTrade(DETAIL.id) : findSetup(DETAIL.id))) closeDetail();
+  goTab(TAB, null, true);
+  if (TAB === 'chart' && CUR.sym && CANDLES[CUR.sym] && CUR.mode === 'view') drawMain(false);
+}
+
+/* ---- the key and the file */
+const toB64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
+const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const b64url = b64 => b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unurl = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); return s + '='.repeat((4 - s.length % 4) % 4); };
+
+function cryptoKey(raw) {
+  return crypto.subtle.importKey('raw', fromB64(raw), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function pipe(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+async function seal(obj, raw) {
+  let data = new TextEncoder().encode(JSON.stringify(obj));
+  const z = typeof CompressionStream === 'function';
+  if (z) data = await pipe(data, new CompressionStream('gzip'));   // trades carry their bars; this shrinks them ~5x
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(raw), data);
+  return JSON.stringify({ v: 1, z: z ? 1 : 0, iv: toB64(iv), ct: toB64(ct) }) + '\n';
+}
+async function unseal(text, raw) {
+  const env = JSON.parse(text);
+  let data = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(env.iv) }, await cryptoKey(raw), fromB64(env.ct)));
+  if (env.z) data = await pipe(data, new DecompressionStream('gzip'));
+  return JSON.parse(new TextDecoder().decode(data));
+}
+
+function queueState() {
+  if (!ghToken()) return;
+  clearTimeout(SST_TIMER);
+  SST_TIMER = setTimeout(syncState, 1500);
+}
+
+function syncState() {
+  const token = ghToken();
+  if (!token || !window.crypto || !crypto.subtle) return Promise.resolve();
+  if (SST_RUN) { SST_AGAIN = true; return SST_RUN; }
+  clearTimeout(SST_TIMER);
+  const run = async () => {
+    for (let tries = 0; tries < 3; tries++) {
+      const cur = await ghGet(token, STATE_PATH);
+      let raw = store.get(K.skey, '');
+      let remote = null;
+      if (cur.text) {
+        if (!raw) { SST = { state: 'needcode', msg: '' }; return; }
+        try { remote = await unseal(cur.text, raw); }
+        catch (e) { SST = { state: 'badkey', msg: '' }; return; }
+      } else if (!raw) {
+        raw = toB64(crypto.getRandomValues(new Uint8Array(32)));
+        store.set(K.skey, raw);
+      }
+      const local = localState();
+      const merged = remote ? mergeState(store.get(K.sbase, null), local, remote) : local;
+      if (J(merged) !== J(local)) {
+        // Someone is typing: apply the other device's changes on the next round.
+        if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) {
+          SST_TIMER = setTimeout(syncState, 5000);
+          return;
+        }
+        applyState(merged);
+      }
+      if (!remote || J(merged) !== J(remote)) {
+        try { await ghPut(token, await seal(merged, raw), cur.sha, STATE_PATH, 'Sync app data'); }
+        catch (e) { if ((e.status === 409 || e.status === 422) && tries < 2) continue; throw e; }
+      }
+      store.set(K.sbase, merged);
+      SST = { state: 'ok', msg: '', at: Date.now() };
+      return;
+    }
+  };
+  if (SST.state !== 'ok') SST = { state: 'syncing', msg: '' };
+  SST_RUN = run().catch(e => { SST = { state: 'err', msg: e.message || 'אין חיבור' }; })
+    .finally(() => {
+      SST_RUN = null;
+      paintSync();
+      if (SST_AGAIN) { SST_AGAIN = false; queueState(); }
+    });
+  return SST_RUN;
+}
+
+/* One string carrying the token and the key, for the other device. It is
+   the whole of the access, so it goes only to the person's own devices. */
+function pairCode() {
+  return PAIR_PREFIX + b64url(btoa(JSON.stringify({ t: ghToken(), k: store.get(K.skey, '') })));
+}
+function readPairCode(v) {
+  if (!v.startsWith(PAIR_PREFIX)) return null;
+  try {
+    const o = JSON.parse(atob(unurl(v.slice(PAIR_PREFIX.length))));
+    return o && o.t && o.k && fromB64(o.k).length === 32 ? o : null;
+  } catch (e) { return null; }
+}
+function copyPair(btn) {
+  const code = pairCode();
+  const done = () => { haptic(10); toast('הקוד הועתק. הדבק אותו בהגדרות במכשיר השני'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => showPair());
+  else showPair();
+}
+function showPair() {
+  const f = $('#pairOut');
+  if (!f) return;
+  f.hidden = false;
+  f.value = pairCode();
+  f.focus();
+  f.select();
+}
+/* Paste a code on a device already connected with its own token. */
+function usePair(btn) {
+  const o = readPairCode($('#pairIn').value.trim());
+  if (!o) { $('#pairErr').textContent = 'הקוד לא תקין. העתק אותו שוב מהמכשיר השני'; return; }
+  if (busy(btn, 3000)) return;
+  store.set(K.gh, o.t);
+  store.set(K.skey, o.k);
+  store.set(K.sbase, null);
+  SST = { state: 'syncing', msg: '' };
+  renderGh();
+  syncState().then(() => { if (SST.state === 'ok') toast('המכשירים מסונכרנים'); });
 }
 
 /* ============================================================ navigation */
@@ -3015,6 +3259,7 @@ function boot() {
     $('#q').focus();
   });
   paintSync();
+  syncState();
   loadTickers(true);
   loadFinnhub();
   startPolling();

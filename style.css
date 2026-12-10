@@ -1088,3 +1088,6 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   .tile:hover { border-color: var(--line-strong); }
   .tab:hover:not(.on) { color: var(--ink); }
 }
+.pair { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.pair-out { width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface-2); color: var(--ink); font: .8125rem/1.4 ui-monospace, monospace; direction: ltr; }
